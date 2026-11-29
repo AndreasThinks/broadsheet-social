@@ -158,6 +158,12 @@ async def native_feeds(a) -> list:
     return fs
 
 
+def local_path(url: str, fallback: str) -> str:
+    """url if it's a path on this app, else fallback, so a redirect can't be pointed at another site. Browsers read
+    a backslash as a slash, so /\\evil.example is as off-site as //evil.example."""
+    return url if url.startswith("/") and not url.startswith(("//", "/\\")) else fallback
+
+
 def split_key(key: str) -> tuple[str, str]:
     account_id, _, post_id = key.partition("|")
     return account_id, post_id
@@ -414,6 +420,8 @@ def same_person_panel(network: str, prof, account_id: str):
 @rt("/profile-feed")
 async def get(handle: str, acct: str, cursor: str = ""):
     a = registry.account(db, acct)
+    if not a:
+        return error_box("That account isn't connected any more.")
     try:
         pg = await a.author_feed(handle, cursor or None)
     except NetworkError as e:
@@ -836,7 +844,7 @@ async def post(pid: int):
 async def post(network: str, handle: str, other_network: str, other_handle: str, name: str = "", back: str = ""):
     if network in people.NETWORKS and other_network in people.NETWORKS and other_handle.strip():
         people.link(db, network, handle, other_network, other_handle, name)
-    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/people", status_code=303)
+    return RedirectResponse(local_path(back, "/people"), status_code=303)
 
 
 @rt("/people/suggest")
@@ -917,7 +925,7 @@ async def get(only: str = ""):
 
 async def _refresh_notifications():
     for a in accounts():
-        if a.network == "x" and not xapi.reading_enabled(db):
+        if a.network == "x" and not xapi.notifications_due(db, a.account_id):
             continue
         try:
             push.store_notifications(db, await a.notifications())
@@ -1141,7 +1149,7 @@ async def post(code: str):
     """Run unsaved feed code against cached posts and show the top ten with score breakdowns."""
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "preview.py"
-        path.write_text(code)
+        path.write_text(code, encoding="utf-8")
         lf = feeds._load(path)
         if lf.error:
             return error_box(lf.error)
@@ -1334,7 +1342,7 @@ async def post(choice: str = "", next: str = "/"):
         return RedirectResponse("/feeds/stats-question?" + urlencode({"next": next, "error": "Pick one of the two."}),
                                 status_code=303)
     community.set_choice(db, choice)
-    return RedirectResponse(next if next.startswith("/") and not next.startswith("//") else "/", status_code=303)
+    return RedirectResponse(local_path(next, "/"), status_code=303)
 
 
 async def tab_positions() -> dict[str, int]:
@@ -1394,7 +1402,7 @@ async def get(slug: str, error: str = ""):
                 Small(f" line {i.line}", cls="muted") if i.line else None) for i in check.items]
     return shell("Share a feed", feeds_subnav("/feeds/submissions"),
                  H2("Share with the community", cls="page-title"),
-                 P(f"{lf.feed.name} · {slug}.py" + (f" · update to your listed feed" if remote else ""), cls="muted"),
+                 P(f"{lf.feed.name} · {slug}.py" + (" · update to your listed feed" if remote else ""), cls="muted"),
                  error_box(error) if error else None,
                  Div(P(Strong("This came from the community directory.")),
                      P("Share your own feeds, or a copy you've changed a lot, rather than someone else's as it is."),
@@ -1976,7 +1984,7 @@ def get():
 @rt("/static/{fname:path}")
 def get(fname: str):
     path = (STATIC / fname).resolve()
-    if not str(path).startswith(str(STATIC)) or not path.is_file():
+    if not path.is_relative_to(STATIC.resolve()) or not path.is_file():
         return Response(status_code=404)
     return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
 

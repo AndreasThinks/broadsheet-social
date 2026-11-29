@@ -13,7 +13,6 @@ Prices are from https://docs.x.com/x-api/getting-started/pricing (October 2026).
 """
 from __future__ import annotations
 
-import asyncio
 import secrets
 import time
 from datetime import datetime, timezone
@@ -23,7 +22,7 @@ from ..config import settings
 from ..crypto import decrypt_json, encrypt_json, pkce_pair
 from ..models import Account, FeedInfo, Media, Notification, Page, Poll, PollOption, Post
 from ..richtext import URL_RE, x_segments, split_for_thread
-from .base import AccountRecord, NetworkAdapter, NetworkError, PostResult, Upload, http, parse_time, save_account
+from .base import AccountRecord, NetworkAdapter, NetworkError, PostResult, http, lock_for, parse_time, save_account
 
 API = "https://api.x.com"
 SCOPES = "tweet.read tweet.write users.read like.write media.write offline.access"
@@ -37,9 +36,6 @@ MEDIA_FIELDS = "url,preview_image_url,alt_text,width,height,type,variants"
 
 HANDOFF_ID = "x-handoff"
 DEVELOPER_CONSOLE = "https://console.x.com"
-
-_lock = asyncio.Lock()
-
 
 class XUnavailable(NetworkError):
     """X won't take this post right now (spend cap, out of credit, rate limited); the handoff still works."""
@@ -106,6 +102,18 @@ def check_budget(db, **planned) -> None:
 
 def reading_enabled(db) -> bool:
     return bool(db.get("x_read_enabled", False))
+
+
+def notifications_due(db, account_id: str, every: float = 900) -> bool:
+    """Whether to read an X account's mentions now. Each read costs money, so the notification poller and the
+    Activity page share one stamp and together read at most every 15 minutes. Stamps the time when it says yes."""
+    if not reading_enabled(db):
+        return False
+    key = f"xpoll:{account_id}"
+    if time.time() - (db.get(key) or 0) < every:
+        return False
+    db.set(key, time.time())
+    return True
 
 
 def post_by_default(db) -> bool:
@@ -237,7 +245,7 @@ class XAdapter(NetworkAdapter):
     experimental = True  # shown as "costs money" in the composer
 
     async def _fresh(self) -> str:
-        async with _lock:
+        async with lock_for("x"):
             tokens = self.reload_tokens()  # X's refresh tokens are single use too; another adapter may have spent ours
             if tokens.get("expires_at", 0) - 60 < time.time():
                 if not tokens.get("refresh_token"):

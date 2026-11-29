@@ -8,8 +8,7 @@ from datetime import datetime
 from urllib.parse import quote, urlencode
 
 from fasthtml.common import (A, Article, Aside, Button, Details, Div, Footer, Form, Header, Img, Input, Label, Li, Main,
-                             Nav, P, Script,
-                             Section, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
+                             Nav, P, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
 
 from .models import Account, Notification, Poll, Post, Segment
 from .richtext import emoji_segments
@@ -53,7 +52,8 @@ def ago(ts: float) -> str:
         return f"{int(d // 3600)}h"
     if d < 86400 * 7:
         return f"{int(d // 86400)}d"
-    return datetime.fromtimestamp(ts).strftime("%-d %b")
+    when = datetime.fromtimestamp(ts)
+    return f"{when.day} {when:%b}"  # not %-d, which Windows' strftime doesn't have
 
 
 def badge(network: str):

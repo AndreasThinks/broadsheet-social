@@ -379,7 +379,7 @@ def install_starter(slug: str, feeds_dir: Path | None = None, starter_dir: Path 
     if not src.is_file() or (d / src.name).exists():
         return False
     d.mkdir(parents=True, exist_ok=True)
-    (d / src.name).write_text(src.read_text())
+    (d / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
     (d / f"_removed_{slug}.py").unlink(missing_ok=True)
     return True
 

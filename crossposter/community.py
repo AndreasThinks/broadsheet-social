@@ -15,11 +15,12 @@ import logging
 import secrets
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import httpx
 
 from . import feedcheck
+from .adapters.base import for_this_loop
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -39,10 +40,10 @@ class DirectoryError(Exception):
 
 
 def http() -> httpx.AsyncClient:
-    # A client of its own: no cookies, and a user agent that says nothing about you.
+    # A client of its own: no cookies, and a user agent that says nothing about you. Like adapters.base.http(),
+    # a new event loop gets a new client.
     global _client
-    if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=15, headers={"User-Agent": "Broadsheet"})
+    _client = for_this_loop(_client, lambda: httpx.AsyncClient(timeout=15, headers={"User-Agent": "Broadsheet"}))
     return _client
 
 

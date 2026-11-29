@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from . import adapters as registry
 from . import cache, feeds, people
 from .config import settings
+from .adapters.x import notifications_due
 from .crypto import b64url
 from .models import Notification
 
@@ -103,11 +104,8 @@ async def poll_once(db) -> int:
     pushed = 0
     kinds = set(notify_kinds(db))
     for a in registry.accounts(db):
-        if a.network == "x":
-            from .adapters.x import reading_enabled
-            if not reading_enabled(db) or time.time() - (db.get(f"xpoll:{a.account_id}") or 0) < 900:
-                continue
-            db.set(f"xpoll:{a.account_id}", time.time())
+        if a.network == "x" and not notifications_due(db, a.account_id):
+            continue
         try:
             items = await a.notifications()
         except Exception as e:
