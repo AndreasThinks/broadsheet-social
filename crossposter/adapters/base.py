@@ -118,7 +118,6 @@ class NetworkAdapter(ABC):
     label: str = ""
     char_limit: int = 500
     max_images: int = 4
-    experimental: bool = False
 
     def __init__(self, record: AccountRecord, db):
         self.rec = record

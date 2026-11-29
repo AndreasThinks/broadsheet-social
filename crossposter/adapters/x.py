@@ -242,7 +242,6 @@ class XAdapter(NetworkAdapter):
     network = "x"
     label = "X"
     char_limit = 280
-    experimental = True  # shown as "costs money" in the composer
 
     async def _fresh(self) -> str:
         async with lock_for("x"):

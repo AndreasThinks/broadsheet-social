@@ -229,8 +229,12 @@ class BlueskyAdapter(NetworkAdapter):
             data = await self._get("app.bsky.feed.getListFeed", list=arg, limit=limit, cursor=cursor)
         else:
             raise NetworkError(f"Unknown Bluesky feed {source}")
-        posts = [to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])]
-        return Page(posts, data.get("cursor"))
+        return self._page(data)
+
+    def _page(self, data: dict) -> Page:
+        """A page of a feed response: each item's post, with who reposted it and what it replies to."""
+        return Page([to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])],
+                    data.get("cursor"))
 
     async def _posts(self, uris: list[str]) -> dict[str, Post]:
         out = {}
@@ -293,9 +297,7 @@ class BlueskyAdapter(NetworkAdapter):
         return [to_account(a) for a in data.get("actors", [])]
 
     async def author_feed(self, handle: str, cursor: str | None = None) -> Page:
-        data = await self._get("app.bsky.feed.getAuthorFeed", actor=handle.lstrip("@"), limit=30, cursor=cursor)
-        return Page([to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])],
-                    data.get("cursor"))
+        return self._page(await self._get("app.bsky.feed.getAuthorFeed", actor=handle.lstrip("@"), limit=30, cursor=cursor))
 
     # ---------- writing ----------
 

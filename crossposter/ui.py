@@ -10,10 +10,8 @@ from urllib.parse import quote, urlencode
 from fasthtml.common import (A, Article, Aside, Button, Details, Div, Footer, Form, Header, Img, Input, Label, Li, Main,
                              Nav, P, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
 
-from .models import Account, Notification, Poll, Post, Segment
+from .models import NETWORK_LABELS, Account, Notification, Poll, Post, Segment
 from .richtext import emoji_segments
-
-NETWORK_LABELS = {"bluesky": "Bluesky", "mastodon": "Mastodon", "x": "X"}
 
 ICONS = {
     "home": '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',

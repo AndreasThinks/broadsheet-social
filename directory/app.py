@@ -114,16 +114,6 @@ def sort_key(sort: str):
     }.get(sort, lambda f: (users(f), f["downloads"]))
 
 
-def spark(stats_weeks: list[dict]) -> str:
-    vals = [w.get("users", 0) if w["shown"] else None for w in stats_weeks]
-    pts = [(i, v) for i, v in enumerate(vals) if v is not None]
-    if len(pts) < 2:
-        return ""
-    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
-    span = (hi - lo) or 1
-    return " ".join(f"{2 + i * 52 / (len(vals) - 1):.1f},{18 - (v - lo) / span * 16:.1f}" for i, v in pts)
-
-
 def try_link(slug: str) -> str:
     """The feed's page inside the browser version, where it can be added (see web/shell.js)."""
     return f"/web/feeds/community/{slug}"
@@ -579,12 +569,6 @@ def get(session, q: str = "", net: str = "", sort: str = "downloads"):
         Div(P("Wrote a feed you like? Share it from the app, and a maintainer reads it before it's listed."),
             A("How sharing works", href="/feeds/share", cls="button"), cls="band"),
         cls="content"), active="/feeds", session=session, main_cls="page single")
-
-
-def _spark_svg(points: str):
-    return NotStr(f'<svg role="img" aria-label="Weekly users, last 12 weeks" width="56" height="20" viewBox="0 0 56 20" '
-                  f'style="vertical-align:middle"><polyline points="{points}" fill="none" stroke="currentColor" '
-                  f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"/></svg>')
 
 
 @rt("/feeds/share")

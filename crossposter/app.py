@@ -30,10 +30,10 @@ from .adapters import bluesky_oauth, mastodon, x as xapi
 from .config import settings
 from .crypto import app_secret
 from .db import DB
-from .models import Notification
+from .models import NETWORK_LABELS, FeedInfo, Notification
 from .richtext import length_for
-from .ui import (NETWORK_LABELS, safe, account_chip, avatar, badge, conversation, emojify, error_box, icon, load_more,
-                 notification_row, page, parent_peek, post_card, profile_url, replying_to, thread_url)
+from .ui import (action_bar, ago, account_chip, avatar, badge, conversation, emojify, error_box, icon, load_more,
+                 notification_row, page, parent_peek, poll_block, post_card, profile_url, replying_to, safe, thread_url)
 
 log = logging.getLogger("crossposter")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -147,7 +147,6 @@ async def native_feeds(a) -> list:
     key = f"feeds:{a.account_id}"
     cached = db.get(key)
     if cached and time.time() - cached["at"] < 3600:
-        from .models import FeedInfo
         return [FeedInfo(**f) for f in cached["feeds"]]
     try:
         fs = await a.feeds()
@@ -265,8 +264,7 @@ async def home_tabs(accts=None) -> list[HomeTab]:
     tabs = []
     for lf in feeds.all_feeds():
         f = lf.feed
-        nets = list(dict.fromkeys(s.split(":", 1)[0] for s in f.sources)) if f else []
-        tabs.append(HomeTab(lf.slug, f.name if f else lf.slug, f"/?custom={lf.slug}", nets, lf.slug not in hidden, True,
+        tabs.append(HomeTab(lf.slug, f.name if f else lf.slug, f"/?custom={lf.slug}", lf.networks, lf.slug not in hidden, True,
                             (f.description if f else "") or "Custom feed", lf=lf))
     multi = {}
     for a in accts:
@@ -284,9 +282,8 @@ async def home_tabs(accts=None) -> list[HomeTab]:
 def feed_header(lf):
     """A line above a custom feed: what it shows, which networks it draws on, and shortcuts to refresh or edit."""
     f = lf.feed
-    nets = list(dict.fromkeys(s.split(":", 1)[0] for s in f.sources)) if f else []
     return Div(Div(P(f.description or f.name, cls="feed-desc") if f else P(Code(lf.error), cls="error"),
-                   Div(*[badge(n) for n in nets], cls="feed-nets"), cls="feed-about"),
+                   Div(*[badge(n) for n in lf.networks], cls="feed-nets"), cls="feed-about"),
                Div(Button("Refresh", cls="small", hx_get="/timeline?" + urlencode({"custom": lf.slug, "fresh": 1}),
                           hx_target="next .timeline"),
                    A("Edit", href=f"/feeds/{lf.slug}/edit", cls="button small") if lf.path else None,
@@ -432,7 +429,6 @@ async def get(handle: str, acct: str, cursor: str = ""):
 
 
 async def _toggle(key: str, what: str):
-    from .ui import action_bar
     post = cache.get_post(db, key)
     a = registry.account(db, split_key(key)[0])
     if not post or not a:
@@ -464,7 +460,6 @@ async def post(key: str):
 
 @rt("/act/poll")
 async def get(key: str, results: int = 0):
-    from .ui import poll_block
     post = cache.get_post(db, key)
     if not post or not post.poll:
         return Response("Poll not found", status_code=404)
@@ -473,7 +468,6 @@ async def get(key: str, results: int = 0):
 
 @rt("/act/vote")
 async def post(req, key: str):
-    from .ui import poll_block
     post = cache.get_post(db, key)
     a = registry.account(db, split_key(key)[0])
     if not post or not post.poll or not a:
@@ -502,7 +496,7 @@ async def post(req, key: str):
 
 @rt("/compose")
 async def get(reply: str = "", crosspost: str = ""):
-    accts = [a for a in accounts()]
+    accts = accounts()
     if not accts:
         return shell("Post", error_box("Connect an account first."), active="/compose")
     reply_post, reply_acct, prefill = None, None, ""
@@ -627,6 +621,11 @@ def _chosen_targets(form, accts) -> list:
     return targets
 
 
+def with_cw(cw: str, text: str) -> str:
+    """Text with its content warning written in front, for networks with no content warning field."""
+    return f"CW: {cw}\n\n{text}" if cw else text
+
+
 def handoff_box(text: str, images: int = 0, why: str = ""):
     """The last step of a post that goes to X through X's own window."""
     notes = [why or "Your text is filled in. Press Post on X."]
@@ -732,8 +731,7 @@ async def post(req):
 
     handoffs = []  # (text, why) for posts that X gets through its own window
     if any(a.account_id == xapi.HANDOFF_ID for a in targets):
-        t = texts[xapi.HANDOFF_ID]
-        handoffs.append((f"CW: {cw}\n\n{t}" if cw else t, ""))
+        handoffs.append((with_cw(cw, texts[xapi.HANDOFF_ID]), ""))
         targets = [a for a in targets if a.account_id != xapi.HANDOFF_ID]
 
     per_target = {a.account_id: xpost.uploads_for(a.network, uploads) for a in targets}
@@ -745,8 +743,8 @@ async def post(req):
     rows, record = [], []
     for a, res in zip(targets, results):
         if isinstance(res, xapi.XUnavailable) and not reply_post:
-            t = texts[a.account_id]
-            handoffs.append((f"CW: {cw}\n\n{t}" if cw else t, f"{res} Your text is filled in, so you can post it on X yourself."))
+            handoffs.append((with_cw(cw, texts[a.account_id]),
+                             f"{res} Your text is filled in, so you can post it on X yourself."))
             results = [r if r is not res else None for r in results]
             continue
         if isinstance(res, SignInExpired) and a.network == "bluesky":
@@ -766,7 +764,7 @@ async def post(req):
                            " · ", A("view", href=first.url, target="_blank", rel="noopener"), cls="ok"))
             record.append({"account": a.account_id, "ids": [r.id for r in res], "urls": [r.url for r in res]})
     db.x("insert into cross_posts(created_at, text, results) values(?, ?, ?)", (time.time(), text, json.dumps(record)))
-    feeds._results.clear()
+    feeds.invalidate()
     ok = all(not isinstance(r, Exception) for r in results)
     if (reply_key or source_key) and ok:
         community.record_action(db, reply_key or source_key)
@@ -938,9 +936,8 @@ async def _refresh_notifications():
 def feed_card(lf, hidden: bool = False):
     f = lf.feed
     slug = lf.slug
-    nets = list(dict.fromkeys(s.split(":", 1)[0] for s in f.sources)) if f else []
     return Section(
-        Div(Div(H3(f.name if f else slug), *[badge(n) for n in nets], cls="feed-title"),
+        Div(Div(H3(f.name if f else slug), *[badge(n) for n in lf.networks], cls="feed-title"),
             Small(f"{slug}.py" if lf.path else "built in", cls="muted"), cls="feed-head"),
         P(f.description) if f and f.description else None,
         P(Strong("Error: "), Code(lf.error), cls="error") if lf.error else None,
@@ -962,9 +959,8 @@ def feed_card(lf, hidden: bool = False):
 
 def starter_card(lf):
     f = lf.feed
-    nets = list(dict.fromkeys(s.split(":", 1)[0] for s in f.sources)) if f else []
     return Section(
-        Div(Div(H3(f.name if f else lf.slug), *[badge(n) for n in nets], cls="feed-title"), cls="feed-head"),
+        Div(Div(H3(f.name if f else lf.slug), *[badge(n) for n in lf.networks], cls="feed-title"), cls="feed-head"),
         P(f.description) if f and f.description else None,
         Div(Form(Button("Add feed", cls="primary small"), method="post", action=f"/feeds/{lf.slug}/install"),
             Details(Summary("View source"), Pre(Code(lf.source, cls="language-python"))), cls="row"),
@@ -1139,7 +1135,7 @@ async def post(slug: str, code: str):
     slug = _safe_slug(slug)
     settings.feeds_dir.mkdir(parents=True, exist_ok=True)
     (settings.feeds_dir / f"{slug}.py").write_text(code.replace("\r\n", "\n"), encoding="utf-8")
-    feeds._results.pop(slug, None)
+    feeds.invalidate(slug)
     return RedirectResponse(f"/feeds#{slug}" if (feeds.get_feed(slug) or feeds.COMBINED).error else f"/?custom={slug}",
                             status_code=303)
 
@@ -1186,10 +1182,6 @@ def _stats_line(f: dict) -> str:
     return " · ".join(bits)
 
 
-def _nets(sources: list[str]) -> list[str]:
-    return list(dict.fromkeys(s.split(":", 1)[0] for s in sources))
-
-
 def stats_prompt_card():
     """Shown above the Community list until you've answered the stats question."""
     if community.choice(db) is not None:
@@ -1223,7 +1215,7 @@ async def get(q: str = "", fresh: int = 0):
             action = A("Get", href=f"/feeds/community/{f['slug']}", cls="button small primary")
         rows.append(Li(Div(A(H3(f["name"]), href=f"/feeds/community/{f['slug']}", cls="plain"),
                            Small(f"by {f['credit']}" if f["credit"] else "shared anonymously", " · ",
-                                 *[badge(n) for n in _nets(f["sources"])], cls="muted"),
+                                 *[badge(n) for n in feeds.networks_of(f["sources"])], cls="muted"),
                            P(f["description"], cls="feed-desc"), Small(_stats_line(f), cls="muted"), cls="community-about"),
                        Span(Small("✓ Added" if mine else "✓ You have this", cls="added") if mine or same else None, action,
                             cls="community-action"),
@@ -1302,7 +1294,7 @@ async def post(slug: str):
         local = await community.add(db, slug)
     except community.DirectoryError as e:
         return RedirectResponse(f"/feeds/community/{quote(slug)}?" + urlencode({"error": str(e)}), status_code=303)
-    feeds._results.pop(local, None)
+    feeds.invalidate(local)
     nxt = f"/?custom={local}"
     if community.choice(db) is None:
         return RedirectResponse("/feeds/stats-question?" + urlencode({"next": nxt, "added": local}), status_code=303)
@@ -1493,7 +1485,6 @@ async def get(sent: str = ""):
 
 
 def ui_ago(ts: float) -> str:
-    from .ui import ago
     a = ago(ts)
     return "moments" if a == "now" else a
 
@@ -1769,7 +1760,7 @@ async def post(client_id: str = "", client_secret: str = "", next: str = "/setti
 @rt("/settings/muted")
 async def post(muted: str = ""):
     db.set("muted", [m.strip().lstrip("@") for m in muted.splitlines() if m.strip()])
-    feeds._results.clear()
+    feeds.invalidate()
     return RedirectResponse("/settings?ok=Saved", status_code=303)
 
 
@@ -1778,7 +1769,7 @@ async def post(req):
     form = await req.form()
     picked = [*form.getlist("lang"), *re.split(r"[\s,]+", form.get("other", ""))]
     db.set("languages", list(dict.fromkeys(c for c in map(feeds.lang_code, picked) if c.isalpha() and len(c) <= 3)))
-    feeds._results.clear()
+    feeds.invalidate()
     return RedirectResponse("/settings?ok=Languages+saved#languages", status_code=303)
 
 
@@ -1949,14 +1940,14 @@ if settings.browser:
         except Exception as e:
             return RedirectResponse("/settings?" + urlencode({"error": f"Couldn't restore that backup: {e}"}) + "#browser",
                                     status_code=303)
-        feeds._results.clear()
+        feeds.invalidate()
         return RedirectResponse("/settings?ok=Backup+restored", status_code=303)
 
     @rt("/browser/erase")
     def post():
         browser.erase(db, settings.data_dir)
         seed_feeds()
-        feeds._results.clear()
+        feeds.invalidate()
         return RedirectResponse("/settings?ok=Everything+was+erased+from+this+browser", status_code=303)
 
 

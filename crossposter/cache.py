@@ -7,6 +7,7 @@ import re
 import time
 
 from . import people
+from .adapters.x import reading_enabled
 from .config import settings
 from .models import Post
 
@@ -67,10 +68,8 @@ async def refresh(db, adapters, sources: list[str], force: bool = False, pages: 
         for a in adapters:
             if a.network != network:
                 continue
-            if a.network == "x":
-                from .adapters.x import reading_enabled
-                if not reading_enabled(db):
-                    continue
+            if a.network == "x" and not reading_enabled(db):
+                continue
             stamp_key = f"fetched:{a.account_id}:{src}"
             if not force and time.time() - (db.get(stamp_key) or 0) < FETCH_EVERY:
                 continue
