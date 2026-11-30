@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..config import settings
+from ..models import NETWORK_LABELS
 from .base import AccountRecord, NetworkAdapter, NetworkError, PostResult, Upload
 from .bluesky import BlueskyAdapter
 from .demo import DemoAdapter
@@ -13,8 +14,6 @@ ADAPTERS: dict[str, type[NetworkAdapter]] = {
     "mastodon": MastodonAdapter,
     "x": XAdapter,
 }
-
-NETWORK_LABELS = {"bluesky": "Bluesky", "mastodon": "Mastodon", "x": "X"}
 
 
 def accounts(db) -> list[NetworkAdapter]:

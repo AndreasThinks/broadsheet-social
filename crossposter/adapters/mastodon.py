@@ -194,6 +194,13 @@ def to_post(s: dict, account_id: str, host: str) -> Post:
         lang=s.get("language") or "", extra={"instance": host, "uri": s.get("uri", ""), **({"emojis": emojis} if emojis else {})})
 
 
+def _next_cursor(r) -> str | None:
+    """The cursor for the next page, from the max_id in Mastodon's Link: <...>; rel="next" header."""
+    link = r.links.get("next", {}).get("url")
+    q = parse_qs(urlparse(link).query) if link else {}
+    return urlencode({"max_id": q["max_id"][0]}) if "max_id" in q else None
+
+
 NOTIF_KINDS = {"favourite": "like", "reblog": "repost", "follow": "follow", "quote": "quote",
                "mention": "mention", "status": "other", "poll": "other", "update": "other",
                "follow_request": "follow"}
@@ -265,14 +272,8 @@ class MastodonAdapter(NetworkAdapter):
         posts = [to_post(s, self.account_id, self.host) for s in r.json()]
         if kind == "trending":
             offset = int(params.get("offset", 0)) + len(posts)
-            nxt = urlencode({"offset": offset}) if posts else None
-        else:
-            link = r.links.get("next", {}).get("url")
-            nxt = None
-            if link:
-                q = parse_qs(urlparse(link).query)
-                nxt = urlencode({"max_id": q["max_id"][0]}) if "max_id" in q else None
-        return Page(posts, nxt)
+            return Page(posts, urlencode({"offset": offset}) if posts else None)
+        return Page(posts, _next_cursor(r))
 
     async def notifications(self, limit: int = 40) -> list[Notification]:
         r = await self._get("/api/v1/notifications", limit=limit)
@@ -322,13 +323,7 @@ class MastodonAdapter(NetworkAdapter):
         a = await self._lookup(handle)
         params = {"limit": 30, **({k: v[0] for k, v in parse_qs(cursor).items()} if cursor else {})}
         r = await self._get(f"/api/v1/accounts/{a['id']}/statuses", **params)
-        posts = [to_post(s, self.account_id, self.host) for s in r.json()]
-        link = r.links.get("next", {}).get("url")
-        nxt = None
-        if link:
-            q = parse_qs(urlparse(link).query)
-            nxt = urlencode({"max_id": q["max_id"][0]}) if "max_id" in q else None
-        return Page(posts, nxt)
+        return Page([to_post(s, self.account_id, self.host) for s in r.json()], _next_cursor(r))
 
     async def _upload(self, up: Upload) -> str:
         r = await self._req("POST", "/api/v2/media", files={"file": (up.filename, up.data, up.mime)},

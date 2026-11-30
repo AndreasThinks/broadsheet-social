@@ -1,6 +1,7 @@
 """The interface every network implements, plus shared helpers."""
 from __future__ import annotations
 
+import asyncio
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -13,14 +14,43 @@ from ..models import Account, FeedInfo, Notification, Page, Post
 
 USER_AGENT = "Broadsheet/0.1 (+https://github.com/AndreasThinks/broadsheet-social)"
 _client: httpx.AsyncClient | None = None
+_locks: dict[str, tuple[object, asyncio.Lock]] = {}
+
+
+def _running_loop():
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
 
 
 def http() -> httpx.AsyncClient:
-    """One shared HTTP client for the whole app."""
+    """One shared HTTP client for the whole app.
+
+    A client's pooled connections belong to the event loop that opened them, so a new loop (Android's background
+    notification check runs each one in its own) gets a new client instead of failing with "Event loop is closed"."""
     global _client
-    if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=20, follow_redirects=True, headers={"User-Agent": USER_AGENT})
+    _client = for_this_loop(_client, lambda: httpx.AsyncClient(timeout=20, follow_redirects=True,
+                                                                 headers={"User-Agent": USER_AGENT}))
     return _client
+
+
+def for_this_loop(client: httpx.AsyncClient | None, make) -> httpx.AsyncClient:
+    """client, or a new one from make() if it's closed or was made in another event loop."""
+    loop = _running_loop()
+    if client is None or client.is_closed or getattr(client, "_broadsheet_loop", loop) is not loop:
+        client = make()
+        client._broadsheet_loop = loop
+    return client
+
+
+def lock_for(key: str) -> asyncio.Lock:
+    """An asyncio lock per key, made afresh for each event loop, since a lock can't be shared between loops."""
+    loop = _running_loop()
+    held = _locks.get(key)
+    if held is None or held[0] is not loop:
+        held = _locks[key] = (loop, asyncio.Lock())
+    return held[1]
 
 
 def parse_time(s: str | None) -> float:
@@ -88,7 +118,6 @@ class NetworkAdapter(ABC):
     label: str = ""
     char_limit: int = 500
     max_images: int = 4
-    experimental: bool = False
 
     def __init__(self, record: AccountRecord, db):
         self.rec = record

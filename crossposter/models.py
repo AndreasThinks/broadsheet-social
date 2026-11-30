@@ -7,6 +7,9 @@ import time
 from typing import Any
 
 
+NETWORK_LABELS = {"bluesky": "Bluesky", "mastodon": "Mastodon", "x": "X"}
+
+
 @dataclass
 class Segment:
     """A run of rich text: plain text, a link, a mention or a hashtag."""

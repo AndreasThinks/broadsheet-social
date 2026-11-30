@@ -1,7 +1,6 @@
 """Bluesky and anything else on the AT Protocol, talking XRPC to your PDS with DPoP-bound tokens."""
 from __future__ import annotations
 
-import asyncio
 import time
 from datetime import datetime, timezone
 from urllib.parse import urljoin
@@ -12,15 +11,11 @@ from ..media import parse_og, shrink_image
 from ..models import Account, FeedInfo, LinkCard, Media, Notification, Page, Post
 from ..richtext import MENTION_RE, URL_RE, bsky_segments, build_bsky_facets, split_for_thread
 from . import bluesky_oauth as oauth
-from .base import (AccountRecord, NetworkAdapter, NetworkError, PostResult, SignInExpired, Upload, http, parse_time,
-                   save_account)
+from .base import AccountRecord, NetworkAdapter, NetworkError, PostResult, SignInExpired, http, lock_for, parse_time, save_account
 
 DISCOVER = "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot"
 MAX_BLOB = 976_560  # Bluesky's image size limit in bytes
 SENSITIVE_LABELS = {"porn", "sexual", "nudity", "graphic-media", "gore"}
-
-_locks: dict[str, asyncio.Lock] = {}
-
 
 async def finish_login(db, code: str, state: str, iss: str) -> AccountRecord:
     data = await oauth.finish_login(db, code, state, iss)
@@ -150,8 +145,7 @@ class BlueskyAdapter(NetworkAdapter):
         return self.rec.native_id
 
     async def _fresh_tokens(self) -> dict:
-        lock = _locks.setdefault(self.account_id, asyncio.Lock())
-        async with lock:
+        async with lock_for(self.account_id):
             # Another adapter for this account may have refreshed while we waited, which spent the refresh token
             # we loaded with; read the saved tokens again rather than trusting our copy.
             tokens = self.reload_tokens()
@@ -235,8 +229,12 @@ class BlueskyAdapter(NetworkAdapter):
             data = await self._get("app.bsky.feed.getListFeed", list=arg, limit=limit, cursor=cursor)
         else:
             raise NetworkError(f"Unknown Bluesky feed {source}")
-        posts = [to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])]
-        return Page(posts, data.get("cursor"))
+        return self._page(data)
+
+    def _page(self, data: dict) -> Page:
+        """A page of a feed response: each item's post, with who reposted it and what it replies to."""
+        return Page([to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])],
+                    data.get("cursor"))
 
     async def _posts(self, uris: list[str]) -> dict[str, Post]:
         out = {}
@@ -299,9 +297,7 @@ class BlueskyAdapter(NetworkAdapter):
         return [to_account(a) for a in data.get("actors", [])]
 
     async def author_feed(self, handle: str, cursor: str | None = None) -> Page:
-        data = await self._get("app.bsky.feed.getAuthorFeed", actor=handle.lstrip("@"), limit=30, cursor=cursor)
-        return Page([to_post(i["post"], self.account_id, i.get("reason"), i.get("reply")) for i in data.get("feed", [])],
-                    data.get("cursor"))
+        return self._page(await self._get("app.bsky.feed.getAuthorFeed", actor=handle.lstrip("@"), limit=30, cursor=cursor))
 
     # ---------- writing ----------
 

@@ -69,6 +69,11 @@ LANGUAGE_NAMES = {
 }
 
 
+def networks_of(sources: list[str]) -> list[str]:
+    """The networks a list of sources draws on, in order: ["bluesky:following", "mastodon:home"] -> ["bluesky", "mastodon"]."""
+    return list(dict.fromkeys(s.split(":", 1)[0] for s in sources))
+
+
 def language_name(code: str) -> str:
     return LANGUAGE_NAMES.get(code, code)
 
@@ -263,6 +268,10 @@ class LoadedFeed:
     error: str = ""
     builtin: bool = False
 
+    @property
+    def networks(self) -> list[str]:
+        return networks_of(self.feed.sources) if self.feed else []
+
 
 def _combined_score(post: Post, ctx: Ctx) -> float:
     return post.created_at
@@ -379,7 +388,7 @@ def install_starter(slug: str, feeds_dir: Path | None = None, starter_dir: Path 
     if not src.is_file() or (d / src.name).exists():
         return False
     d.mkdir(parents=True, exist_ok=True)
-    (d / src.name).write_text(src.read_text())
+    (d / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
     (d / f"_removed_{slug}.py").unlink(missing_ok=True)
     return True
 
@@ -392,7 +401,7 @@ def remove_feed(slug: str, feeds_dir: Path | None = None) -> bool:
         return False
     path.replace(d / f"_removed_{slug}.py")
     _loaded.pop(str(path), None)
-    _results.pop(slug, None)
+    invalidate(slug)
     return True
 
 
@@ -464,6 +473,14 @@ def fair_share(posts: list[Post], limit: int) -> list[Post]:
 
 
 _results: dict[str, tuple[float, list[Ranked]]] = {}
+
+
+def invalidate(slug: str | None = None) -> None:
+    """Forget ranked results, for one feed or all of them, so the next view ranks afresh."""
+    if slug is None:
+        _results.clear()
+    else:
+        _results.pop(slug, None)
 
 
 async def run(db, adapters, slug: str, fresh: bool = False) -> list[Ranked]:

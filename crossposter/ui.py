@@ -8,13 +8,10 @@ from datetime import datetime
 from urllib.parse import quote, urlencode
 
 from fasthtml.common import (A, Article, Aside, Button, Details, Div, Footer, Form, Header, Img, Input, Label, Li, Main,
-                             Nav, P, Script,
-                             Section, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
+                             Nav, P, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
 
-from .models import Account, Notification, Poll, Post, Segment
+from .models import NETWORK_LABELS, Account, Notification, Poll, Post, Segment
 from .richtext import emoji_segments
-
-NETWORK_LABELS = {"bluesky": "Bluesky", "mastodon": "Mastodon", "x": "X"}
 
 ICONS = {
     "home": '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -53,7 +50,8 @@ def ago(ts: float) -> str:
         return f"{int(d // 3600)}h"
     if d < 86400 * 7:
         return f"{int(d // 86400)}d"
-    return datetime.fromtimestamp(ts).strftime("%-d %b")
+    when = datetime.fromtimestamp(ts)
+    return f"{when.day} {when:%b}"  # not %-d, which Windows' strftime doesn't have
 
 
 def badge(network: str):

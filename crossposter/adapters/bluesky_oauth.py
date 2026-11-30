@@ -197,13 +197,13 @@ async def auth_server_post(url: str, data: dict, key: ECKey, nonce: str | None) 
     for _ in range(2):
         r = await http().post(url, data=data, headers={"DPoP": dpop_proof(key, "POST", url, nonce)})
         nonce = r.headers.get("DPoP-Nonce", nonce)
-        if r.status_code == 400 and r.json().get("error") == "use_dpop_nonce":
-            continue
         if r.status_code >= 400:
             try:
                 err = r.json()
-            except Exception:
+            except ValueError:  # a proxy's error page, say
                 err = {"error": r.text[:200]}
+            if r.status_code == 400 and err.get("error") == "use_dpop_nonce":
+                continue
             raise OAuthError(f"Bluesky sign-in failed: {err.get('error_description') or err.get('error')}",
                              err.get("error") or "")
         return r.json(), nonce

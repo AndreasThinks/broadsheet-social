@@ -256,8 +256,19 @@ def split_for_thread(text: str, limit: int) -> list[str]:
     text = text.strip()
     if len(text) <= limit:
         return [text]
+    # Leave room for the " (1/3)" counter, which grows to " (10/12)" once there are ten or more parts.
+    width = 1
+    while True:
+        chunks = _split(text, limit - len(f" ({'9' * width}/{'9' * width})"))
+        if len(str(len(chunks))) <= width:
+            break
+        width += 1
+    n = len(chunks)
+    return [f"{c} ({i + 1}/{n})" for i, c in enumerate(chunks)]
+
+
+def _split(text: str, budget: int) -> list[str]:
     chunks, rest = [], text
-    budget = limit - 6  # room for a " (1/3)" style counter
     while len(rest) > budget:
         window = rest[:budget]
         cut = max(window.rfind("\n\n"), -1)
@@ -272,5 +283,4 @@ def split_for_thread(text: str, limit: int) -> list[str]:
         rest = rest[cut:].strip()
     if rest:
         chunks.append(rest)
-    n = len(chunks)
-    return [f"{c} ({i + 1}/{n})" for i, c in enumerate(chunks)]
+    return chunks
