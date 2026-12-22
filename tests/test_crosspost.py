@@ -113,10 +113,40 @@ def test_too_long_for_bluesky_prefills_a_shortened_version():
     assert "…\n\nVia Ada Lovelace on Mastodon" in page
 
 
-def test_action_bar_offers_cross_post():
+def test_cross_post_lives_in_the_repost_menu():
     from fasthtml.common import to_xml
     from crossposter.ui import action_bar
-    assert "/compose?crosspost=" in to_xml(action_bar(_source()))
+    html = to_xml(action_bar(_source()))
+    repost = html[html.index("repost-menu"):html.index("share-menu")]
+    assert "/compose?crosspost=" in repost and "/act/repost?" in repost
+    assert "/compose?crosspost=" not in html[html.index("share-menu"):]
+
+
+def test_share_menu_copies_the_link_for_every_network_the_post_is_on():
+    from fasthtml.common import to_xml
+    from crossposter.ui import action_bar
+    post = _source()
+    post.also_on = [{"network": "bluesky", "url": "https://bsky.app/profile/ada/post/1", "key": "b|1"}]
+    share = to_xml(action_bar(post)).split("share-menu", 1)[1]
+    assert f'data-share-copy="{post.url}"' in share
+    assert 'data-share-copy="https://bsky.app/profile/ada/post/1"' in share and "Copy Bluesky link" in share
+    assert "data-share-send" in share and "Open on Mastodon" in share
+
+
+def test_share_menu_never_copies_an_unsafe_link():
+    from fasthtml.common import to_xml
+    from crossposter.ui import action_bar
+    post = _source()
+    post.also_on = [{"network": "bluesky", "url": "javascript:alert(1)", "key": "b|1"}]
+    assert "javascript:" not in to_xml(action_bar(post))
+
+
+def test_undo_repost_when_already_reposted():
+    from fasthtml.common import to_xml
+    from crossposter.ui import action_bar
+    post = _source()
+    post.reposted = True
+    assert "Undo repost on Mastodon" in to_xml(action_bar(post))
 
 
 def test_missing_source_explains_itself():

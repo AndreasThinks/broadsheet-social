@@ -53,7 +53,8 @@ class DemoAdapter(NetworkAdapter):
             author = rnd.choice(people)
             text = rnd.choice(TEXTS)
             p = Post(network=self.network, id=f"{self.network}-{seed}-{i}", account_id=self.account_id, author=author,
-                     created_at=now - i * rnd.randint(300, 2400), text=plain_segments(text), url="#",
+                     created_at=now - i * rnd.randint(300, 2400), text=plain_segments(text),
+                     url=f"https://{self.network}.example/{author.handle}/{seed}-{i}",  # so Share has a link to copy
                      likes=rnd.randint(0, 400), reposts=rnd.randint(0, 120), replies=rnd.randint(0, 60))
             if "photo" in text:
                 count = rnd.choice([1, 1, 2, 3, 5])
