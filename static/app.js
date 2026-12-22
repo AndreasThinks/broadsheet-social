@@ -602,9 +602,9 @@
       if (e.target.id === "images") updateAltFields(e.target);
       if (e.target.closest && e.target.closest("#compose-form")) updateCounts();
     });
-    // Tapping a post anywhere that isn't a link, button or picture opens its conversation.
+    // Tapping a post (or a quoted post inside one) anywhere that isn't a link, button or picture opens its conversation.
     document.addEventListener("click", function (e) {
-      var card = e.target.closest && e.target.closest(".post[data-href]");
+      var card = e.target.closest && e.target.closest(".post[data-href], .quote[data-href]");
       if (!card || e.defaultPrevented || e.button !== 0) return;
       if (e.target.closest("a, button, input, textarea, select, label, summary, video, audio, img, .media, .why, .poll")) return;
       var sel = window.getSelection && window.getSelection();
