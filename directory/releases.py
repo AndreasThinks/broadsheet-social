@@ -2,7 +2,7 @@
 
 GitHub Actions builds the apps on every push to main (.github/workflows/apps.yml) and uploads them here: one
 PUT /api/releases/{commit}/{name} per file, then POST /api/releases/{commit}/publish to switch over. Each call
-carries a GitHub Actions OIDC token, which proves it comes from a workflow run on main of the Broadsheet repo,
+carries a GitHub Actions OIDC token, which proves it comes from a workflow run on main of the Pickmix repo,
 so there's no shared password to keep. Files live in DATA_DIR/releases/<commit>/ and current.json names the
 live release. Only the newest release is kept.
 """
@@ -29,7 +29,10 @@ REPOSITORIES = frozenset({"AndreasThinks/cross-poster-", "AndreasThinks/broadshe
 OWNER_ID = os.environ.get("RELEASE_OWNER_ID", "3072143")  # survives the account being renamed and the name reused
 REF = "refs/heads/main"
 
+# What each file is called when it's stored and uploaded. These keep the app's old name so links to them, and the workflow
+# that carries the Android file forward, go on working; people see and save the names in SAVE_AS.
 APPS = {"Broadsheet-windows.zip": "windows", "Broadsheet-macos.zip": "macos", "Broadsheet-android.apk": "android"}
+SAVE_AS = {"Broadsheet-windows.zip": "Pickmix-windows.zip", "Broadsheet-macos.zip": "Pickmix-macos.zip"}
 DESKTOP = ("manifest.json", "crossposter-app.zip")
 FILES = (*APPS, *DESKTOP)
 MAX_BYTES = 400 * 1024 * 1024
@@ -138,7 +141,7 @@ def verify(authorization: str, commit: str) -> dict:
     repository = str(c.get("repository", "")).casefold()
     if (repository not in {name.casefold() for name in REPOSITORIES} or str(c.get("repository_owner_id")) != OWNER_ID
             or c.get("ref") != REF):
-        raise Refused("only the main branch of the Broadsheet repo can publish", 403)
+        raise Refused("only the main branch of the Pickmix repo can publish", 403)
     if c.get("sha") != commit:
         raise Refused("the token is for a different commit", 403)
     return c

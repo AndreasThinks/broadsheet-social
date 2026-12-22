@@ -118,11 +118,11 @@ def test_starter_gallery_install_remove_and_arrange(tmp_path):
     assert feeds.remove_feed("one", mine) and (mine / "_removed_one.py").exists()
     # A removed starter isn't offered again, and isn't loaded.
     assert [f.slug for f in feeds.starter_feeds(mine, starters)] == ["two"]
-    assert [f.slug for f in feeds.all_feeds(mine)] == ["combined"]
+    assert [f.slug for f in feeds.all_feeds(mine)] == ["your_mix", "combined"]
 
     loaded = feeds.all_feeds()
     slugs = [lf.slug for lf in loaded]
-    ordered, hidden = feeds.arrange(loaded, {"order": [slugs[-1]], "hidden": ["combined"]})
+    ordered, hidden = feeds.arrange(loaded, {"order": [slugs[-1], "your_mix"], "hidden": ["combined"]})
     assert [lf.slug for lf in ordered] == [slugs[-1]] + slugs[:-1] and hidden == {"combined"}
 
 

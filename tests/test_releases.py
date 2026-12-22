@@ -53,7 +53,10 @@ def test_publish_and_download(site):
     assert c.get("/desktop/crossposter-app.zip").content == b"PK app code"
     assert c.get("/desktop/manifest.json").json()["build"] == 123
     assert c.get("/api/releases").json()["commit"] == SHA
-    assert "/downloads/Broadsheet-windows.zip" in c.get("/").text
+    assert "/downloads/Pickmix-windows.zip" in c.get("/").text
+    for name in ("Broadsheet-windows.zip", "Pickmix-windows.zip"):     # links from before the rename still work
+        zipped = c.get(f"/downloads/{name}")
+        assert zipped.content == b"win" and "Pickmix-windows.zip" in zipped.headers["content-disposition"]
     assert "/downloads/Broadsheet-android.apk" in c.get("/download").text
     assert c.get("/downloads/manifest.json").status_code == 404
 

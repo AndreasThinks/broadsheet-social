@@ -1,8 +1,11 @@
-# Broadsheet
+# Pickmix
+
+*Pick your people. Mix your feed. Pass the bag round.*
 
 Read and post across Bluesky, Mastodon and X from one small, self-hosted app.
 It is written in Python with [FastHTML](https://fastht.ml), runs on your laptop, and installs on
-your phone as a web app with real push notifications.
+your phone as a web app with real push notifications. It used to be called Broadsheet, and some addresses, file names
+and the repository still say so.
 
 - **Sign in with OAuth** to Bluesky (full atproto OAuth: PAR, PKCE, DPoP) and to Mastodon or any
   server that speaks the Mastodon API (GoToSocial, Pleroma, Akkoma, Pixelfed, ...). Several accounts
@@ -84,6 +87,12 @@ Starter feeds added in later versions show up under **Add more feeds** on the Fe
 install. The Feeds page also sets the order of the tabs on Home, hides feeds from Home, copies a
 feed as the starting point for a new one, and removes feeds (the file is kept as `_removed_<name>.py`).
 
+**Your Mix** is the first tab. It blends people you follow with Bluesky's For You, Popular With Friends and Discover feeds
+and with posts trending on about ten Mastodon servers. It leaves out posts you've already had on screen (remembered on
+your device for two weeks), shows at most two posts per person on a page, and keeps at least a third of each page for
+Mastodon (change that under Settings → Your Mix). It ships with the app (`crossposter/your_mix.py`), so it improves with
+updates; **Copy** it on the Feeds page to make your own.
+
 Starter feeds: **Popular in my network**, **Links worth reading**, **Quiet posters**, and
 **Across networks** (links and topics turning up on Bluesky and Mastodon at the same time).
 
@@ -109,7 +118,9 @@ def score(post: Post, ctx: Ctx) -> dict:         # a number, or named terms that
 
 - **Sources**: `bluesky:following`, `bluesky:discover`, `bluesky:feed:<at:// uri>`,
   `bluesky:list:<at:// uri>`, `mastodon:home`, `mastodon:local`, `mastodon:public`,
-  `mastodon:trending`, `mastodon:list:<id>`, `mastodon:tag:<name>`, `x:home`. The Feeds page lists
+  `mastodon:trending`, `mastodon:list:<id>`, `mastodon:tag:<name>`, `x:home`, plus the borrowed
+  `bluesky:for-you` and `bluesky:with-friends`, and `mastodon:trending-wide` (about ten servers' trends,
+  asked for every half hour). The Feeds page lists
   the exact names for your accounts.
 - **Post** has `text` (rich segments) and `plain_text`, `author`, `created_at`, `media`, `card`,
   `quote`, `likes`, `reposts`, `replies`, `quotes`, `is_reply`, `reposted_by`, `network`, `lang`.
@@ -122,6 +133,8 @@ def score(post: Post, ctx: Ctx) -> dict:         # a number, or named terms that
   sources the post came from). The editor has a reference panel listing them all.
 - Feeds rank posts from a local cache that a background job keeps fresh (every 5 minutes, last 48
   hours), so they are fast and don't hammer the APIs. Ranking stops after `FEED_TIMEOUT_SECONDS`.
+- `hide_seen=True`, `per_author=2` and `reserve={"mastodon": 1/3}` on a `Feed` shape the finished page: skip
+  posts already seen, cap each person per page, and keep room for a network or source.
 - A feed ranks at most `limit` posts (300 by default), shared evenly between the networks it reads,
   so a busy Bluesky timeline can't crowd Mastodon out before scoring (or the other way round).
 
@@ -130,7 +143,7 @@ your app password; don't load feed files from people you don't trust.
 
 ## Community feeds
 
-[Broadsheet Feeds](https://broadsheet-feeds-production.up.railway.app) is a directory of feeds people have
+[Pickmix Feeds](https://broadsheet-feeds-production.up.railway.app) is a directory of feeds people have
 shared. In the app, **Feeds › Community** lists them with their code, download counts and how they're
 doing; **Get** shows what a feed reads and its code before adding it to Home. To share one of yours,
 choose **Share** on its card: the app checks it for anything personal (one of your lists, a handle),
@@ -149,7 +162,7 @@ Settings › Privacy shows the exact report and turns it off. The directory fold
 weekly totals and discards it, keeps no IP addresses, and shows a figure only once 10 apps report it.
 
 The directory itself is `directory/` (FastHTML + SQLite), deployed as its own Railway service from
-`directory/Dockerfile` with a volume at `/data`. The same site is Broadsheet's home page and serves the downloads.
+`directory/Dockerfile` with a volume at `/data`. The same site is Pickmix's home page and serves the downloads.
 The apps used to be on GitHub Pages; `.github/workflows/pages-forward.yml` turns that into a forwarding site so
 desktop apps installed from there move over on their next update. `ADMIN_PASSWORD` opens the review queue at `/review`.
 Run it locally with `HTTPS=0 ADMIN_PASSWORD=pw python -m directory.app` (port 5002) and point the app

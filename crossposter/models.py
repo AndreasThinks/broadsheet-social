@@ -87,7 +87,7 @@ class Poll:
     expired: bool = False
     voted: bool = False
     own_votes: list[int] = field(default_factory=list)
-    can_vote: bool = False         # whether Broadsheet can cast a vote on this network
+    can_vote: bool = False         # whether Pickmix can cast a vote on this network
 
     @property
     def closed(self) -> bool:
@@ -127,6 +127,17 @@ class Post:
     lang: str = ""
     extra: dict[str, Any] = field(default_factory=dict)   # network-specific bits (cid, like uri, ...)
     also_on: list[dict] = field(default_factory=list)     # same post seen on another network
+    reposted_at: float = 0       # when reposted_by reposted it, unix seconds; 0 when nobody did or the network doesn't say
+
+    @property
+    def active_at(self) -> float:
+        """When it last came up: when it was written, or when someone you follow reposted it if that's later."""
+        return max(self.created_at, self.reposted_at)
+
+    @property
+    def ident(self) -> str:
+        """The same for one post however it reached you: through any of your accounts, or another Mastodon server."""
+        return f"{self.network}:{self.extra.get('uri') or self.id}"
 
     @property
     def plain_text(self) -> str:

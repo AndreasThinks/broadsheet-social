@@ -1,7 +1,9 @@
 name: apps
 # Builds the desktop (Windows, macOS) and Android apps. On every push to main it also publishes them to
-# Broadsheet's website (directory/ on Railway): the installers, and the app-code bundle installed desktop apps
-# update themselves from. The upload proves where it came from with a GitHub OIDC token (directory/releases.py).
+# Pickmix's website (directory/ on Railway): the installers, and the app-code bundle installed desktop apps
+# update themselves from. The downloads and Android releases keep their old Broadsheet file names and titles, because
+# links, installed apps and people's Obtainium filters look for them.
+# The upload proves where it came from with a GitHub OIDC token (directory/releases.py).
 on:
   push:
     branches: [main]
@@ -69,9 +71,9 @@ jobs:
           # Mark every file as downloaded from the internet, as unzipping a download in Explorer does. The exe
           # itself is left unmarked: running a marked exe opens Windows' "are you sure" prompt, which a user clicks
           # through but would hang CI.
-          $exe = (Resolve-Path "dist\Broadsheet\Broadsheet.exe").Path
-          $runtime = Get-ChildItem "dist\Broadsheet" -Recurse -Filter Python.Runtime.dll | Select-Object -First 1
-          Get-ChildItem "dist\Broadsheet" -Recurse -File | Where-Object FullName -ne $exe | ForEach-Object {
+          $exe = (Resolve-Path "dist\Pickmix\Pickmix.exe").Path
+          $runtime = Get-ChildItem "dist\Pickmix" -Recurse -Filter Python.Runtime.dll | Select-Object -First 1
+          Get-ChildItem "dist\Pickmix" -Recurse -File | Where-Object FullName -ne $exe | ForEach-Object {
             Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
           }
           if (-not (Get-Item -LiteralPath $runtime.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue)) {
@@ -83,19 +85,19 @@ jobs:
           $null = $p.Handle  # keeps ExitCode readable after the wait
           $done = $p.WaitForExit(180000)
           Get-Content "$env:CROSSPOSTER_DESKTOP_DATA\desktop.log" -ErrorAction SilentlyContinue
-          if (-not $done) { $p.Kill(); Write-Error "Broadsheet.exe didn't finish the smoke test (crashed?)"; exit 1 }
+          if (-not $done) { $p.Kill(); Write-Error "Pickmix.exe didn't finish the smoke test (crashed?)"; exit 1 }
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           if (Get-Item -LiteralPath $runtime.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) {
             Write-Error "the app didn't clear the download flag from $($runtime.Name)"; exit 1
           }
-          Compress-Archive -Path "dist\Broadsheet" -DestinationPath "Broadsheet-windows.zip"
+          Compress-Archive -Path "dist\Pickmix" -DestinationPath "Broadsheet-windows.zip"
       - name: Smoke test (macOS)
         if: matrix.platform == 'macos'
         env:
           CROSSPOSTER_DESKTOP_DATA: ${{ runner.temp }}/cp-smoke
         run: |
-          "dist/Broadsheet.app/Contents/MacOS/Broadsheet" --smoke
-          ditto -c -k --keepParent "dist/Broadsheet.app" Broadsheet-macos.zip
+          "dist/Pickmix.app/Contents/MacOS/Pickmix" --smoke
+          ditto -c -k --keepParent "dist/Pickmix.app" Broadsheet-macos.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -203,7 +205,7 @@ jobs:
       - name: Attach to the desktop-latest GitHub release
         run: |
           gh release view desktop-latest >/dev/null 2>&1 || \
-            gh release create desktop-latest --title "Broadsheet apps" --notes "Downloads: $SITE/" --target "$GITHUB_SHA"
+            gh release create desktop-latest --title "Pickmix apps" --notes "Downloads: $SITE/" --target "$GITHUB_SHA"
           gh release upload desktop-latest out/Broadsheet-windows.zip out/Broadsheet-macos.zip out/Broadsheet-android.apk out/crossposter-app.zip --clobber
           gh release upload desktop-latest out/manifest.json --clobber
 
@@ -274,5 +276,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then echo "Refusing to overwrite existing release $tag"; exit 1; fi
           gh release create "$tag" release/Broadsheet-${VERSION_NAME}.apk \
             --title "Broadsheet Android ${VERSION_NAME}" \
-            --notes "Signed Android build of $GITHUB_SHA. Installs over earlier android-v releases. It can't install over the older website APK, which uses a different signing key: uninstall that one first (you'll need to sign in again)." \
+            --notes "Pickmix for Android (it used to be called Broadsheet). Signed build of $GITHUB_SHA. Installs over earlier android-v releases. It can't install over the older website APK, which uses a different signing key: uninstall that one first (you'll need to sign in again)." \
             --target "$GITHUB_SHA"

@@ -1,4 +1,4 @@
-// Runs inside the app's pages in the browser version of Broadsheet (see /web-files/shell.js).
+// Runs inside the app's pages in the browser version of Pickmix (see /web-files/shell.js).
 (function () {
   "use strict";
   // Other sites refuse to load inside the app's frame, so open them in a new tab.
@@ -23,7 +23,7 @@
       var url = URL.createObjectURL(await r.blob());
       var a = document.createElement("a");
       a.href = url;
-      a.download = "broadsheet-backup-" + new Date().toISOString().slice(0, 10) + ".zip";
+      a.download = "pickmix-backup-" + new Date().toISOString().slice(0, 10) + ".zip";
       document.body.appendChild(a);
       a.click();
       a.remove();

@@ -1,4 +1,4 @@
-// Broadsheet's Python, running in the browser with Pyodide. Started by shell.js; answers the app's requests.
+// Pickmix's Python, running in the browser with Pyodide. Started by shell.js; answers the app's requests.
 // /data (accounts, tokens, cached posts, feeds) lives in this browser's IndexedDB and nowhere else.
 "use strict";
 
@@ -26,7 +26,7 @@ function persistSoon() {
   syncTimer = setTimeout(persistNow, 400);
 }
 
-// Whether this answer sends the browser away from Broadsheet (to a sign-in page). The tab is unloaded straight after,
+// Whether this answer sends the browser away from Pickmix (to a sign-in page). The tab is unloaded straight after,
 // which ends this worker, so anything not yet in IndexedDB (such as the sign-in's state) would be lost.
 function leavesApp(url, status, headers) {
   const get = (name) => (headers.find(([k]) => k.toLowerCase() === name) || [])[1];
@@ -48,11 +48,11 @@ async function start(build, base) {
   py.FS.mkdirTree("/data");
   py.FS.mount(py.FS.filesystems.IDBFS, {}, "/data");
   await syncfs(true);
-  progress("Loading Broadsheet…", 70);
+  progress("Loading Pickmix…", 70);
   const bundle = await fetch(`/web-files/${build.bundle}`);
   if (!bundle.ok) throw new Error(`Couldn't download the app (${bundle.status}).`);
   py.unpackArchive(await bundle.arrayBuffer(), "zip", { extractDir: "/app" });
-  progress("Starting Broadsheet…", 85);
+  progress("Starting Pickmix…", 85);
   py.runPython(`
 import sys
 sys.path.insert(0, "/app")
@@ -81,7 +81,7 @@ async function answer(m) {
     if (leavesApp(m.url, res.status, res.headers)) await persistNow();
   } catch (e) {
     console.error(e);
-    const text = `Something went wrong inside Broadsheet.\n\n${e.message || e}`;
+    const text = `Something went wrong inside Pickmix.\n\n${e.message || e}`;
     res = { status: 500, headers: [["content-type", "text/plain; charset=utf-8"]], body: new TextEncoder().encode(text).buffer };
   }
   self.postMessage({ type: "response", id: m.id, ...res }, [res.body]);

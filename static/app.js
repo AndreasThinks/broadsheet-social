@@ -1,4 +1,4 @@
-// Broadsheet client: service worker, video and the media viewer, composer counters and @mentions, push sign-up, arranging tabs,
+// Pickmix client: service worker, video and the media viewer, composer counters and @mentions, push sign-up, arranging tabs,
 // pull to refresh.
 (function () {
   "use strict";
@@ -547,12 +547,46 @@
     document.addEventListener("touchcancel", end);
   }
 
+  // ---- Posts you've seen: on screen for a second counts. Feeds that hide seen posts leave them out next time ----
+  var seenQueue = [], seenTimer = null;
+  function sendSeen() {
+    clearTimeout(seenTimer); seenTimer = null;
+    if (!seenQueue.length) return;
+    var posts = seenQueue.splice(0, 200);
+    fetch("/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ posts: posts }),
+                     keepalive: true }).catch(function () {});
+    if (seenQueue.length) sendSeen();
+  }
+  var seenWatch = "IntersectionObserver" in window && new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var card = e.target;
+      clearTimeout(card._seenTimer);
+      // Half the post, or for one taller than the screen, half the screen.
+      if (!e.isIntersecting || !(e.intersectionRatio >= 0.5 || e.intersectionRect.height >= window.innerHeight / 2)) return;
+      card._seenTimer = setTimeout(function () {
+        seenWatch.unobserve(card);
+        seenQueue.push(card.dataset.seen);
+        if (!seenTimer) seenTimer = setTimeout(sendSeen, 2000);
+      }, 1000);
+    });
+  }, { threshold: [0, 0.1, 0.25, 0.5] });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") sendSeen(); });
+  function setupSeen(root) {
+    if (!seenWatch) return;
+    root.querySelectorAll(".post[data-seen]:not([data-watched])").forEach(function (card) {
+      card.dataset.watched = "1";
+      seenWatch.observe(card);
+    });
+  }
+
   function init(root) {
     setupVideos(root);
+    setupSeen(root);
     updateCounts();
   }
   document.addEventListener("DOMContentLoaded", function () {
     init(document);
+    watchForPosts();
     setupArrange();
     setupPull();
     setupViewer();
@@ -589,10 +623,22 @@
       if (navigator.clipboard) navigator.clipboard.writeText(field.value).then(done, function () { document.execCommand("copy"); done(); });
       else { document.execCommand("copy"); done(); }
     });
+    var picked = document.querySelector(".shelf .tab.active");
+    if (picked) picked.parentNode.scrollLeft = picked.offsetLeft - (picked.parentNode.clientWidth - picked.offsetWidth) / 2;
     var on = document.getElementById("push-on");
     if (on) on.addEventListener("click", function () { enablePush().catch(function (e) { status(String(e)); }); });
     var test = document.getElementById("push-test");
     if (test) test.addEventListener("click", function () { testPush().catch(function (e) { status(String(e)); }); });
   });
-  document.addEventListener("htmx:afterSwap", function (e) { init(e.target); });
+  // Set up posts as they arrive. Watching the page rather than listening for htmx's own event, whose name changed
+  // between the htmx versions that different FastHTML releases bring along.
+  function watchForPosts() {
+    new MutationObserver(function (changes) {
+      if (changes.some(function (c) {
+        return Array.prototype.some.call(c.addedNodes, function (n) {
+          return n.nodeType === 1 && (n.matches(".post, .media") || n.querySelector(".post, .media"));
+        });
+      })) init(document);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
 })();

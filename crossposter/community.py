@@ -43,7 +43,7 @@ def http() -> httpx.AsyncClient:
     # A client of its own: no cookies, and a user agent that says nothing about you. Like adapters.base.http(),
     # a new event loop gets a new client.
     global _client
-    _client = for_this_loop(_client, lambda: httpx.AsyncClient(timeout=15, headers={"User-Agent": "Broadsheet"}))
+    _client = for_this_loop(_client, lambda: httpx.AsyncClient(timeout=15, headers={"User-Agent": "Pickmix"}))
     return _client
 
 

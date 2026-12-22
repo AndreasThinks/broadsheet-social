@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import time
 import uuid
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 
 from ..config import settings
@@ -40,7 +42,7 @@ async def _app_for(db, host: str) -> dict:
     if row:
         return {"client_id": row["client_id"], "client_secret": row["client_secret"]}
     r = await http().post(f"https://{host}/api/v1/apps", data={
-        "client_name": "Broadsheet", "redirect_uris": callback_url(),
+        "client_name": "Pickmix", "redirect_uris": callback_url(),
         "scopes": SCOPES, "website": settings.base_url})
     if r.status_code >= 400:
         raise NetworkError(f"{host} refused to register the app ({r.status_code}). Is it a Mastodon-compatible server?")
@@ -163,6 +165,7 @@ def to_post(s: dict, account_id: str, host: str) -> Post:
     if s.get("reblog"):
         p = to_post(s["reblog"], account_id, host)
         p.reposted_by = to_account(s["account"], host)
+        p.reposted_at = parse_time(s.get("created_at"))
         p.extra["boost_id"] = s["id"]
         return p
     mentions = [{**m, "acct": _full_acct(m.get("acct", ""), host)} for m in s.get("mentions") or []]
@@ -194,6 +197,23 @@ def to_post(s: dict, account_id: str, host: str) -> Post:
         lang=s.get("language") or "", extra={"instance": host, "uri": s.get("uri", ""), **({"emojis": emojis} if emojis else {})})
 
 
+# Asked for their public trending posts by "mastodon:trending-wide". Large or subject-focused servers whose trends are
+# open to anyone; between them they surface far more than one server's list.
+TREND_SERVERS = ("mastodon.social", "mastodon.online", "hachyderm.io", "mas.to", "mstdn.social", "techhub.social",
+                 "infosec.exchange", "fosstodon.org", "sciences.social", "piaille.fr")
+
+
+def from_elsewhere(p: Post, host: str) -> Post:
+    """Mark a post read from a server you aren't signed in to. Its numeric ids mean nothing on yours, so it goes by its
+    address; MastodonAdapter._local_id turns that into your server's id when you open or act on it."""
+    p.id = p.extra.get("uri") or p.url
+    p.reply_to_id = ""
+    p.extra["elsewhere"] = host
+    if p.quote:
+        from_elsewhere(p.quote, host)
+    return p
+
+
 def _next_cursor(r) -> str | None:
     """The cursor for the next page, from the max_id in Mastodon's Link: <...>; rel="next" header."""
     link = r.links.get("next", {}).get("url")
@@ -210,6 +230,8 @@ class MastodonAdapter(NetworkAdapter):
     network = "mastodon"
     label = "Mastodon"
     char_limit = 500
+    _local_ids: dict[tuple[str, str], str] = {}                     # (account, post address) -> id on your server
+    _avoided: dict[str, tuple[float, set[str], set[str]]] = {}      # account -> (when, handles, domains)
 
     @property
     def host(self) -> str:
@@ -228,6 +250,66 @@ class MastodonAdapter(NetworkAdapter):
     async def _get(self, path: str, **params):
         return await self._req("GET", path, params={k: v for k, v in params.items() if v is not None})
 
+    async def _local_status(self, address: str) -> dict:
+        """Your server's copy of a post known by its address, which it fetches if it hasn't got one."""
+        found = (await self._get("/api/v2/search", q=address, resolve="true", type="statuses", limit=1)).json()
+        if not found.get("statuses"):
+            raise NetworkError(f"{self.host} couldn't fetch that post. It may be deleted, or its server may be blocked.")
+        s = found["statuses"][0]
+        self._local_ids[self.account_id, address] = str(s["id"])
+        return s
+
+    async def _local_id(self, post_id: str) -> str:
+        if not post_id.startswith("http"):
+            return post_id
+        return self._local_ids.get((self.account_id, post_id)) or str((await self._local_status(post_id))["id"])
+
+    async def _avoid(self) -> tuple[set[str], set[str]]:
+        """Handles you mute or block and servers you block, since other servers' lists don't know about them."""
+        at, handles, domains = self._avoided.get(self.account_id, (0, set(), set()))
+        if time.time() - at > 3600:
+            handles, domains = set(), set()
+            for path in ("/api/v1/mutes", "/api/v1/blocks"):
+                cursor = {}
+                for _ in range(10):
+                    r = await self._get(path, limit=80, **cursor)
+                    handles |= {_full_acct(a.get("acct", ""), self.host) for a in r.json()}
+                    after = _next_cursor(r)
+                    if not after:
+                        break
+                    cursor = {"max_id": parse_qs(after)["max_id"][0]}
+            domains = set((await self._get("/api/v1/domain_blocks", limit=200)).json())
+            self._avoided[self.account_id] = (time.time(), handles, domains)
+        return handles, domains
+
+    async def _trending_wide(self) -> Page:
+        """Posts trending on several servers, those trending on the most servers first."""
+        handles, domains = await self._avoid()
+
+        async def ask(host: str) -> list[dict]:
+            try:
+                r = await http().get(f"https://{host}/api/v1/trends/statuses", params={"limit": 40}, timeout=10)
+                return r.json() if r.status_code == 200 else []
+            except (httpx.HTTPError, ValueError):
+                return []
+
+        found: dict[str, tuple[Post, int, int]] = {}    # address -> (post, servers it trends on, best place)
+        for host, statuses in zip(TREND_SERVERS, await asyncio.gather(*map(ask, TREND_SERVERS))):
+            for place, s in enumerate(statuses):
+                p = from_elsewhere(to_post(s, self.account_id, host), host)
+                if not p.id or p.author.handle in handles or p.author.handle.rsplit("@", 1)[-1] in domains:
+                    continue
+                first, n, best = found.get(p.id, (p, 0, place))
+                first.likes, first.reposts = max(first.likes, p.likes), max(first.reposts, p.reposts)
+                first.replies = max(first.replies, p.replies)
+                found[p.id] = (first, n + 1, min(best, place))
+        if not found:
+            raise NetworkError("None of the servers asked for trending posts answered.")
+        ranked = sorted(found.values(), key=lambda t: (-t[1], t[2]))[:150]
+        for p, n, _ in ranked:
+            p.extra["trending_on"] = n
+        return Page([p for p, _, _ in ranked])
+
     async def max_chars(self) -> int:
         key = f"mastodon_max_chars:{self.host}"
         cached = self.db.get(key)
@@ -245,7 +327,8 @@ class MastodonAdapter(NetworkAdapter):
         out = [FeedInfo("mastodon:home", "Home", self.account_id, pinned=True),
                FeedInfo("mastodon:local", f"Local ({self.host})", self.account_id),
                FeedInfo("mastodon:public", "Federated", self.account_id),
-               FeedInfo("mastodon:trending", "Trending", self.account_id)]
+               FeedInfo("mastodon:trending", "Trending", self.account_id),
+               FeedInfo("mastodon:trending-wide", "Trending on many servers", self.account_id)]
         try:
             for lst in (await self._get("/api/v1/lists")).json():
                 out.append(FeedInfo(f"mastodon:list:{lst['id']}", f"List: {lst['title']}", self.account_id))
@@ -257,6 +340,8 @@ class MastodonAdapter(NetworkAdapter):
 
     async def timeline(self, source: str, cursor: str | None = None, limit: int = 30) -> Page:
         kind, _, arg = source.removeprefix("mastodon:").partition(":")
+        if kind == "trending-wide":
+            return await self._trending_wide()
         params = {"limit": limit, **(parse_qs(cursor) if cursor else {})}
         params = {k: (v[0] if isinstance(v, list) else v) for k, v in params.items()}
         path = {"home": "/api/v1/timelines/home", "public": "/api/v1/timelines/public",
@@ -290,13 +375,14 @@ class MastodonAdapter(NetworkAdapter):
         return out
 
     async def thread(self, post_id: str):
+        post_id = await self._local_id(post_id)
         s = (await self._get(f"/api/v1/statuses/{post_id}")).json()
         ctx = (await self._get(f"/api/v1/statuses/{post_id}/context")).json()
         conv = lambda x: to_post(x, self.account_id, self.host)
         return [conv(x) for x in ctx.get("ancestors", [])], conv(s), [conv(x) for x in ctx.get("descendants", [])]
 
     async def get_post(self, post_id: str) -> Post:
-        return to_post((await self._get(f"/api/v1/statuses/{post_id}")).json(), self.account_id, self.host)
+        return to_post((await self._get(f"/api/v1/statuses/{await self._local_id(post_id)}")).json(), self.account_id, self.host)
 
     async def _lookup(self, handle: str) -> dict:
         handle = handle.lstrip("@")
@@ -342,7 +428,7 @@ class MastodonAdapter(NetworkAdapter):
         chunks = split_for_thread(text, limit) if thread else [text]
         media_ids = [await self._upload(u) for u in images[: self.max_images]]
         results: list[PostResult] = []
-        parent = reply_to.id if reply_to else None
+        parent = await self._local_id(reply_to.id) if reply_to else None
         for i, chunk in enumerate(chunks):
             body = {"status": chunk, "visibility": "public"}
             if i == 0 and media_ids:
@@ -358,13 +444,16 @@ class MastodonAdapter(NetworkAdapter):
         return results
 
     async def like(self, post: Post, on: bool) -> None:
-        await self._req("POST", f"/api/v1/statuses/{post.id}/{'favourite' if on else 'unfavourite'}")
+        await self._req("POST", f"/api/v1/statuses/{await self._local_id(post.id)}/{'favourite' if on else 'unfavourite'}")
 
     async def repost(self, post: Post, on: bool) -> None:
-        await self._req("POST", f"/api/v1/statuses/{post.id}/{'reblog' if on else 'unreblog'}")
+        await self._req("POST", f"/api/v1/statuses/{await self._local_id(post.id)}/{'reblog' if on else 'unreblog'}")
 
     async def vote(self, post: Post, choices: list[int]) -> Poll:
         if not post.poll:
             raise NetworkError("That post has no poll.")
-        r = await self._req("POST", f"/api/v1/polls/{post.poll.id}/votes", json={"choices": [str(c) for c in choices]})
+        poll_id = post.poll.id
+        if post.id.startswith("http"):  # the poll has its own id on your server too
+            poll_id = ((await self._local_status(post.id)).get("poll") or {}).get("id") or poll_id
+        r = await self._req("POST", f"/api/v1/polls/{poll_id}/votes", json={"choices": [str(c) for c in choices]})
         return to_poll(r.json())

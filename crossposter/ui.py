@@ -10,14 +10,15 @@ from urllib.parse import quote, urlencode
 from fasthtml.common import (A, Article, Aside, Button, Details, Div, Footer, Form, Header, Img, Input, Label, Li, Main,
                              Nav, P, Small, Span, Strong, Summary, Title, Ul, Video, NotStr)
 
+from . import sweets
 from .models import NETWORK_LABELS, Account, Notification, Poll, Post, Segment
 from .richtext import emoji_segments
 
 ICONS = {
-    "home": '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    "read": '<path d="M4 6h16M4 11h16M4 16h11M4 21h7"/>',
     "compose": '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     "bell": '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',
-    "feeds": '<path d="M4 6h16M4 12h10M4 18h6M17 15l3 3-3 3"/>',
+    "feeds": '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     "reply": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
     "repost": '<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>',
@@ -30,7 +31,7 @@ ICONS = {
 
 
 def icon(name: str, cls: str = "icon") -> NotStr:
-    return NotStr(f'<svg class="{cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+    return NotStr(f'<svg class="{cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
                   f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{ICONS[name]}</svg>')
 
 
@@ -249,6 +250,11 @@ def quote_card(post: Post):
              href=thread_url(q), cls="quote")
 
 
+def on_badges(post: Post) -> list:
+    """Every network a post was found on: beside the buttons on a wide screen, under the name on a phone."""
+    return [badge(n) for n in dict.fromkeys([post.network] + [o["network"] for o in post.also_on])]
+
+
 def action_bar(post: Post):
     k = urlencode({"key": post.key})
     return Footer(
@@ -261,6 +267,7 @@ def action_bar(post: Post):
           title="Cross-post to your other networks", aria_label="Cross-post to your other networks"),
         A(icon("external"), href=safe(post.url), target="_blank", rel="noopener", cls="act",
           title=f"Open on {NETWORK_LABELS.get(post.network, post.network)}"),
+        Div(*on_badges(post), cls="on-networks"),
         cls="actions")
 
 
@@ -268,9 +275,13 @@ def why(terms: dict[str, float], total: float):
     if not terms:
         return Details(Summary(icon("why"), cls="why-btn", title="Why am I seeing this?"),
                        Div(f"Score {total:.3g}", cls="why-box"), cls="why")
-    rows = [Li(Span(k), Span(f"{v:+.3g}")) for k, v in terms.items()]
-    return Details(Summary(icon("why"), cls="why-btn", title="Why am I seeing this?"),
-                   Div(Strong("Why this post"), Ul(*rows, Li(Strong("total"), Strong(f"{total:.3g}"))), cls="why-box"),
+    # The sweets on the card and in this list are the ones in the feed's bag, matched by the order of its parts.
+    rows = [Li(NotStr(sweets.sweet(sweets.kind_of(i))), Span(k), Span(f"{v:+.3g}")) 
+            for i, (k, v) in enumerate(terms.items()) if v]
+    earned = sweets.handful(terms)
+    return Details(Summary(NotStr(earned) if earned else icon("why"), cls="why-btn", title="Why am I seeing this?",
+                           aria_label="Why am I seeing this?"),
+                   Div(Strong("Why this post"), Ul(*rows, Li(Strong("Total"), Strong(f"{total:.3g}"), cls="total")), cls="why-box"),
                    cls="why")
 
 
@@ -311,14 +322,12 @@ def reply_context(post: Post):
 def post_card(post: Post, score: tuple[float, dict] | None = None, focus: bool = False, in_thread: bool = False,
               op: bool = False):
     a = post.author
-    nets = [post.network] + [o["network"] for o in post.also_on]
-    on = " and ".join(NETWORK_LABELS.get(n, n) for n in dict.fromkeys(nets))
     head = Header(
         A(avatar(a, "sm"), href=profile_url(a.network, a.handle, post.account_id), cls="avatar-link"),
         Div(Div(A(name_of(a), href=profile_url(a.network, a.handle, post.account_id), cls="name"),
                 Span("Started it", cls="op", title="Wrote the first post in this conversation") if op else None,
                 cls="name-row"),
-            Div(Span(a.at_handle, cls="handle"), f" · on {on} · ",
+            Div(Span(a.at_handle, cls="handle"), Span(" · ", cls="sep"), Span(*on_badges(post), cls="nets-phone"),
                 A(ago(post.created_at), href=thread_url(post), cls="time",
                   title=datetime.fromtimestamp(post.created_at).strftime("%d %b %Y %H:%M")), cls="byline"),
             cls="who"),
@@ -343,7 +352,7 @@ def post_card(post: Post, score: tuple[float, dict] | None = None, focus: bool =
         convo = A(label, Span("›", aria_hidden="true"), href=thread_url(post), cls="convo-link")
     return Article(*lines, head, *body, convo, action_bar(post),
                    cls="post" + (" focus" if focus else "") + (" in-thread" if in_thread else ""),
-                   data_href=None if focus else thread_url(post), id="p-" + str(abs(hash(post.key))))
+                   data_href=None if focus else thread_url(post), data_seen=None if focus or in_thread else post.ident, id="p-" + str(abs(hash(post.key))))
 
 
 THREAD_DEPTH = 3       # deeper replies are listed flat under the third level
@@ -432,19 +441,32 @@ def notification_row(n: Notification):
         cls=f"notif notif-{n.kind}")
 
 
-APP_NAME = "Broadsheet"
-
-# (href, label, extra class). "Write" is the button at the right of the masthead, and sits in the middle on a phone.
-NAV = [("/", "Read", ""), ("/notifications", "Activity", ""), ("/compose", "Write", " write"), ("/feeds", "Feeds", ""),
-       ("/settings", "Settings", "")]
+def bag_of(lf):
+    """A custom feed's paper bag, holding a sweet for each part of its score."""
+    return NotStr(sweets.bag(lf.slug, sweets.kinds(lf.source)))
 
 
-def page(title: str, *content, active: str = "/", unread: int = 0, wide: bool = False, aside=None):
-    nav = Nav(*[A(label, Span(str(unread), cls="dot", aria_label=f"{unread} new") if (href == "/notifications" and unread)
+def recipe(lf):
+    """What a custom feed rewards, as sweets. None if its score has no named parts."""
+    rows = sweets.recipe(lf.source)
+    return Ul(NotStr(rows), cls="recipe") if rows else None
+
+
+APP_NAME = "Pickmix"
+
+# (href, label, icon, extra class). "Write" is the button at the right of the masthead, and sits in the middle on a phone.
+NAV = [("/", "Read", "read", ""), ("/notifications", "Activity", "bell", ""), ("/compose", "Write", "compose", " write"),
+       ("/feeds", "Feeds", "feeds", ""), ("/settings", "Settings", "settings", "")]
+
+
+def page(title: str, *content, active: str = "/", unread: int = 0, wide: bool = False, aside=None, shelf=None):
+    nav = Nav(*[A(icon(glyph), label, Span(str(unread), cls="dot", aria_label=f"{unread} new") if (href == "/notifications" and unread)
                   else None, href=href, cls="nav-item" + extra + (" active" if href == active else ""),
                   aria_current="page" if href == active else None)
-                for href, label, extra in NAV], cls="nav", aria_label="Sections")
+                for href, label, glyph, extra in NAV], cls="nav", aria_label="Sections")
     return (Title(f"{title} · {APP_NAME}"),
-            Header(Div(A(APP_NAME, href="/", cls="brand"), nav, cls="masthead-inner"), cls="masthead"),
+            NotStr(sweets.sprite()),
+            Header(Div(A(NotStr(sweets.logo()), APP_NAME, href="/", cls="brand"), nav, cls="masthead-inner"), cls="masthead"),
+            Div(shelf, cls="shelf-row") if shelf else None,
             Div(Main(*content, cls="main" + (" wide" if wide else "")),
                 Aside(*aside, cls="aside") if aside else None, cls="layout"))

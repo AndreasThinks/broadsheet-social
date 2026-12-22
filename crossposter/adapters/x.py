@@ -1,6 +1,6 @@
 """X (Twitter). X's API is pay-per-use, so every call costs money.
 
-Without an X account, Broadsheet still posts to X by handing the text over to X's own compose window
+Without an X account, Pickmix still posts to X by handing the text over to X's own compose window
 (see handoff_url), which costs nothing and needs no developer app. Connecting an account ("direct
 posting") needs the user's own X app. Posting is on once an account is connected. Reading is off until
 you switch it on in Settings, and every call is checked against a monthly spend cap (X_MONTHLY_CAP_USD,

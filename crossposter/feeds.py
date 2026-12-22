@@ -11,10 +11,20 @@ saved in the database (feed_prefs), not in the files.
 Feed(languages=["en", "fr"]) keeps only posts tagged in those languages (untagged posts stay). Leave it out
 to follow Settings → Languages, or pass languages=[] to show every language whatever that setting says.
 
+Your Mix (your_mix.py, next to this file) is built in, so it improves with every app update. Copy it on the Feeds page
+to make your own version.
+
+Three options shape the finished page rather than the scores:
+    hide_seen=True                   leave out posts that have already been on your screen
+    per_author=2                     at most this many posts by one person (or reposted by them) on each page
+    reserve={"mastodon": 1/3}        keep at least this share of each page for a network or one of the sources
+
 Sources a feed can draw from:
-    bluesky:following      bluesky:discover        bluesky:feed:<at:// uri>   bluesky:list:<at:// uri>
+    bluesky:following      bluesky:discover        bluesky:for-you            bluesky:with-friends
+    bluesky:feed:<at:// uri>                       bluesky:list:<at:// uri>
     mastodon:home          mastodon:local          mastodon:public            mastodon:trending
-    mastodon:list:<id>     mastodon:tag:<name>     x:home (costs money)
+    mastodon:trending-wide (about ten servers)     mastodon:list:<id>         mastodon:tag:<name>
+    x:home (costs money)
 """
 from __future__ import annotations
 
@@ -25,11 +35,12 @@ import importlib.util
 import json
 import logging
 import math
+import secrets
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from urllib.parse import urlsplit
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -51,6 +62,9 @@ class Feed:
     limit: int = 300            # most posts to rank, shared evenly between the networks in sources
     include_replies: bool = True
     languages: list[str] | None = None  # e.g. ["en", "fr"]; None follows Settings → Languages, [] shows every language
+    hide_seen: bool = False     # leave out posts that have already been on screen
+    per_author: int | None = None  # most posts per person on each page
+    reserve: dict[str, float] = field(default_factory=dict)  # least share of each page for a network or source
 
 
 # Tags that mean "no particular language": undetermined, no text, media/hashtags/emoji only (X uses the q* ones).
@@ -139,8 +153,8 @@ class Ctx:
         self._by_field: dict[str, dict[str, list[float]]] = {}
 
     def age_hours(self, post: Post) -> float:
-        """How many hours ago the post was made."""
-        return max(0.0, (self.now - post.created_at) / 3600)
+        """How many hours ago the post was made, or reposted by someone you follow if that's more recent."""
+        return max(0.0, (self.now - post.active_at) / 3600)
 
     def normalised_engagement(self, post: Post) -> float:
         """0..1: the share of posts from the same network in this feed with less engagement."""
@@ -168,6 +182,17 @@ class Ctx:
     def follows_who_engaged(self, post: Post) -> list[str]:
         """Handles of people you follow who reposted or boosted this post, as seen in your timelines."""
         return list(dict.fromkeys(post.extra.get("boosted_by") or []))
+
+    @staticmethod
+    def place_in(post: Post, source: str) -> float:
+        """How high a source ranked the post: 1 at the top, falling to 0 at its 100th post. 0 if it wasn't there."""
+        place = (post.extra.get("ranks") or {}).get(source)
+        return 0.0 if place is None else max(0.0, 1 - place / 100)
+
+    @staticmethod
+    def trending_servers(post: Post) -> int:
+        """How many Mastodon servers the post is trending on, from mastodon:trending-wide."""
+        return post.extra.get("trending_on") or 0
 
     @staticmethod
     def seen_in(post: Post) -> list[str]:
@@ -274,14 +299,14 @@ class LoadedFeed:
 
 
 def _combined_score(post: Post, ctx: Ctx) -> float:
-    return post.created_at
+    return post.active_at
 
 
 COMBINED_SOURCE = '''# Built in: your Following (Bluesky), Home (Mastodon) and, if enabled, X home, newest first.
 feed = Feed(name="Combined", sources=["bluesky:following", "mastodon:home", "x:home"], window_hours=48)
 
 def score(post, ctx):
-    return post.created_at
+    return post.active_at  # when it was posted, or reposted by someone you follow
 '''
 
 COMBINED = LoadedFeed(slug="combined", path=None, builtin=True, keep=None, score=_combined_score,
@@ -320,10 +345,22 @@ def all_feeds(feeds_dir: Path | None = None) -> list[LoadedFeed]:
     if d not in _upgraded:
         _upgraded.add(d)
         upgrade_starters(d)
-    out = [COMBINED]
+    out = [your_mix(), COMBINED]
     paths = sorted(d.glob("*.py")) if d.exists() else []
     out += [_cached_load(path) for path in paths if not path.name.startswith("_")]
     return out
+
+
+MIX = "your_mix"
+MIX_PATH = Path(__file__).resolve().parent / "your_mix.py"
+
+
+def your_mix() -> LoadedFeed:
+    """The built-in main feed. path is None like Combined's: it ships with the app, so it's copied rather than edited."""
+    cached = _loaded.get(str(MIX_PATH))
+    if cached is None or cached.mtime != MIX_PATH.stat().st_mtime:
+        cached = _loaded[str(MIX_PATH)] = replace(_load(MIX_PATH), path=None, builtin=True)
+    return cached
 
 
 def get_feed(slug: str, feeds_dir: Path | None = None) -> LoadedFeed | None:
@@ -408,8 +445,10 @@ def remove_feed(slug: str, feeds_dir: Path | None = None) -> bool:
 def arrange(items: list, prefs: dict, key: Callable = lambda lf: lf.slug) -> tuple[list, set[str]]:
     """Order items by the saved order (unlisted ones keep their given order, after), and return the hidden keys.
 
-    The saved order holds the keys of every Home tab: custom feed slugs and native feed keys alike."""
+    The saved order holds the keys of every Home tab: custom feed slugs and native feed keys alike. Your Mix goes first
+    until you've put it somewhere yourself."""
     order = {k: i for i, k in enumerate(prefs.get("order") or [])}
+    order.setdefault(MIX, -1)
     ranked = sorted(enumerate(items), key=lambda t: (order.get(key(t[1]), len(order) + t[0]), t[0]))
     return [it for _, it in ranked], set(prefs.get("hidden") or [])
 
@@ -452,27 +491,82 @@ def rank(lf: LoadedFeed, posts: list[Post], ctx: Ctx) -> list[Ranked]:
     return out
 
 
-def fair_share(posts: list[Post], limit: int) -> list[Post]:
-    """The newest `limit` posts, split evenly between networks so a busy one can't crowd out the rest.
+def _quotas(counts: dict[str, int], limit: int) -> dict[str, int]:
+    """Split limit evenly between groups; a group with fewer posts than its share gives the spare slots to the others."""
+    quota, left, groups = {}, limit, sorted(counts, key=counts.get)
+    for i, g in enumerate(groups):
+        quota[g] = min(counts[g], left // (len(groups) - i))
+        left -= quota[g]
+    return quota
 
-    A network with fewer posts than its share gives the spare slots to the others. Order is kept."""
-    counts: dict[str, int] = defaultdict(int)
-    for p in posts:
-        counts[p.network] += 1
-    quota: dict[str, int] = {}
-    left, nets = limit, sorted(counts, key=counts.get)
-    for i, n in enumerate(nets):
-        quota[n] = min(counts[n], left // (len(nets) - i))
-        left -= quota[n]
+
+def fair_share(posts: list[Post], limit: int) -> list[Post]:
+    """The newest `limit` posts, split evenly between networks so a busy one can't crowd out the rest, then evenly
+    between the sources within each network. Order is kept."""
+    if len(posts) <= limit:
+        return posts
+    size = Counter(s for p in posts for s in Ctx.seen_in(p))
+    # A post found in several sources counts towards the smallest, which has the least to choose from.
+    lane = {id(p): min(Ctx.seen_in(p), key=lambda s: size[s], default="") for p in posts}
+    by_net = _quotas(Counter(p.network for p in posts), limit)
+    quota = {(n, s): q for n, slots in by_net.items()
+             for s, q in _quotas(Counter(lane[id(p)] for p in posts if p.network == n), slots).items()}
     out = []
     for p in posts:
-        if quota[p.network] > 0:
-            quota[p.network] -= 1
+        k = (p.network, lane[id(p)])
+        if quota[k] > 0:
+            quota[k] -= 1
             out.append(p)
     return out
 
 
-_results: dict[str, tuple[float, list[Ranked]]] = {}
+PAGE = 25
+
+
+def lay_out(ranked: list[Ranked], per_author: int | None = None, reserve: dict[str, float] | None = None) -> list[Ranked]:
+    """Put ranked posts in reading order: best first, but with room for each reserved network or source, and no one
+    person taking over a page. Both give way rather than leave a gap when there's nothing else to show."""
+    reserve = {k: share for k, share in (reserve or {}).items() if share > 0}
+    if not per_author and not reserve:
+        return ranked
+
+    def people(p: Post) -> set[str]:
+        return {a.handle for a in (p.author, p.reposted_by) if a}
+
+    left, out = list(ranked), []
+    groups = {id(r): {r.post.network, *Ctx.seen_in(r.post)} for r in ranked}
+    on_page: Counter = Counter()
+    placed: Counter = Counter()
+    while left:
+        if len(out) % PAGE == 0:
+            on_page.clear()
+        room = [r for r in left if all(on_page[h] < per_author for h in people(r.post))] if per_author else left
+        room = room or left
+        owed = {g: share * (len(out) + 1) - placed[g] for g, share in reserve.items()}
+        pick = room[0]
+        for g in sorted((g for g, n in owed.items() if n >= 1), key=owed.get, reverse=True):
+            match = next((r for r in room if g in groups[id(r)]), None)
+            if match:
+                pick = match
+                break
+        left.remove(pick)
+        out.append(pick)
+        on_page.update(people(pick.post))
+        placed.update(g for g in reserve if g in groups[id(pick)])
+    return out
+
+
+@dataclass
+class Result:
+    """One ranking of a feed. Paging asks for the same one by its id, so posts don't shift or vanish as you scroll."""
+    id: str
+    at: float
+    ranked: list[Ranked]
+    hidden: int = 0      # posts left out because they've already been on screen
+
+
+_results: dict[str, Result] = {}
+_paging: OrderedDict[str, Result] = OrderedDict()
 
 
 def invalidate(slug: str | None = None) -> None:
@@ -483,26 +577,57 @@ def invalidate(slug: str | None = None) -> None:
         _results.pop(slug, None)
 
 
-async def run(db, adapters, slug: str, fresh: bool = False) -> list[Ranked]:
-    """Refresh the feed's sources if stale, then rank cached posts. Results are kept for two minutes so paging is stable."""
+def reserved(db, lf: LoadedFeed) -> dict[str, float]:
+    """The shares a feed keeps for each network. Your Mix's Mastodon share can be changed in Settings."""
+    share = db.get("mix_mastodon_share") if lf.slug == MIX else None
+    return lf.feed.reserve if share is None else {**lf.feed.reserve, "mastodon": share}
+
+
+async def ranking(db, adapters, lf: LoadedFeed, include_seen: bool = False) -> tuple[list[Ranked], int, int]:
+    """Refresh the feed's sources if stale, then rank cached posts. Returns the posts in reading order, how many were
+    left out as already seen, and how many candidates there were."""
+    await cache.refresh(db, adapters, lf.feed.sources)
+    posts = pool(db, lf.feed)
+    ctx = Ctx(posts, {a.rec.handle for a in adapters}, set(db.get("muted", [])))
+    old = cache.seen(db) if lf.feed.hide_seen and not include_seen else set()
+    reserve = reserved(db, lf)
+    # A network you haven't connected can't fill its share.
+    connected = {a.network for a in adapters}
+    reserve = {k: v for k, v in reserve.items() if k.split(":", 1)[0] in connected}
+
+    def work() -> tuple[list[Ranked], int]:
+        ranked = rank(lf, posts, ctx)
+        new = [r for r in ranked if r.post.ident not in old]
+        return lay_out(new, lf.feed.per_author, reserve), len(ranked) - len(new)
+
+    try:
+        ranked, hidden = await asyncio.wait_for(asyncio.to_thread(work), timeout=settings.feed_timeout_seconds)
+    except asyncio.TimeoutError:
+        raise RuntimeError(f"Feed took longer than {settings.feed_timeout_seconds:g}s to rank and was stopped.")
+    return ranked, hidden, len(posts)
+
+
+async def run(db, adapters, slug: str, fresh: bool = False, page_of: str = "", include_seen: bool = False) -> Result:
+    """Rank a feed. A ranking is reused for two minutes, or for as long as you keep scrolling it (page_of is its id)."""
+    if page_of in _paging:
+        _paging.move_to_end(page_of)
+        return _paging[page_of]
     lf = get_feed(slug)
     if lf is None:
         raise KeyError(slug)
     if lf.error:
         raise RuntimeError(lf.error)
     hit = _results.get(slug)
-    if hit and not fresh and time.time() - hit[0] < 120 and hit[0] > lf.mtime:
-        return hit[1]
-    await cache.refresh(db, adapters, lf.feed.sources)
-    posts = pool(db, lf.feed)
-    my = {a.rec.handle for a in adapters}
-    ctx = Ctx(posts, my, set(db.get("muted", [])))
-    try:
-        ranked = await asyncio.wait_for(asyncio.to_thread(rank, lf, posts, ctx), timeout=settings.feed_timeout_seconds)
-    except asyncio.TimeoutError:
-        raise RuntimeError(f"Feed took longer than {settings.feed_timeout_seconds:g}s to rank and was stopped.")
-    _results[slug] = (time.time(), ranked)
-    return ranked
+    if hit and not fresh and not include_seen and time.time() - hit.at < 120 and hit.at > lf.mtime:
+        return hit
+    ranked, hidden, _ = await ranking(db, adapters, lf, include_seen)
+    result = Result(secrets.token_hex(4), time.time(), ranked, hidden)
+    if not include_seen:
+        _results[slug] = result
+    _paging[result.id] = result
+    while len(_paging) > 8:
+        _paging.popitem(last=False)
+    return result
 
 
 def all_sources(feeds_dir: Path | None = None) -> list[str]:
