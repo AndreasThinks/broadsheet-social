@@ -606,11 +606,30 @@
     document.addEventListener("click", function (e) {
       var card = e.target.closest && e.target.closest(".post[data-href], .quote[data-href]");
       if (!card || e.defaultPrevented || e.button !== 0) return;
-      if (e.target.closest("a, button, input, textarea, select, label, summary, video, audio, img, .media, .why, .poll")) return;
+      if (e.target.closest("a, button, input, textarea, select, label, summary, video, audio, img, .media, .why, .poll, .act-menu")) return;
       var sel = window.getSelection && window.getSelection();
       if (sel && String(sel).length) return;
       if (e.metaKey || e.ctrlKey) window.open(card.dataset.href, "_blank");
       else location.href = card.dataset.href;
+    });
+    // Repost and Share menus: one open at a time, closed by Escape, a tap outside, or picking an item.
+    document.addEventListener("toggle", function (e) {
+      if (!e.target.matches || !e.target.matches(".act-menu") || !e.target.open) return;
+      document.querySelectorAll(".act-menu[open]").forEach(function (m) { if (m !== e.target) m.open = false; });
+      var send = e.target.querySelector("[data-share-send]");
+      if (send) send.hidden = !(window.PickmixAndroid || navigator.share);
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      document.querySelectorAll(".act-menu[open]").forEach(function (m) { m.open = false; m.querySelector("summary").focus(); });
+    });
+    document.addEventListener("click", function (e) {
+      var item = e.target.closest && e.target.closest(".act-menu .menu-item");
+      if (!item || item.classList.contains("menu-note")) return;
+      var menu = item.closest(".act-menu");
+      if (item.dataset.shareCopy) copyLink(item.dataset.shareCopy);
+      else if (item.dataset.shareSend) sendLink(item.dataset.shareSend);
+      setTimeout(function () { menu.open = false; }, 0);
     });
     // Copy buttons: data-copy names the field to copy.
     document.addEventListener("click", function (e) {
@@ -630,6 +649,30 @@
     var test = document.getElementById("push-test");
     if (test) test.addEventListener("click", function () { testPush().catch(function (e) { status(String(e)); }); });
   });
+  // A post's link: the Android app copies and shares through its own bridge, as its WebView can't reliably do either.
+  function toast(text) {
+    var t = document.querySelector(".share-toast") || document.body.appendChild(document.createElement("div"));
+    t.className = "share-toast"; t.setAttribute("role", "status"); t.textContent = text;
+    clearTimeout(toast.timer); toast.timer = setTimeout(function () { t.remove(); }, 1800);
+  }
+  function copyLink(url) {
+    var fallback = function () {
+      var box = document.createElement("textarea");
+      box.value = url; box.setAttribute("readonly", ""); box.style.position = "fixed"; box.style.opacity = "0";
+      document.body.appendChild(box); box.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      box.remove();
+      toast(ok ? "Link copied" : "Couldn't copy the link");
+    };
+    if (window.PickmixAndroid && window.PickmixAndroid.copy) { window.PickmixAndroid.copy(url); toast("Link copied"); }
+    else if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(function () { toast("Link copied"); }, fallback);
+    else fallback();
+  }
+  function sendLink(url) {
+    if (window.PickmixAndroid && window.PickmixAndroid.share) window.PickmixAndroid.share(url);
+    else if (navigator.share) navigator.share({ url: url }).catch(function () {});
+  }
   // Set up posts as they arrive. Watching the page rather than listening for htmx's own event, whose name changed
   // between the htmx versions that different FastHTML releases bring along.
   function watchForPosts() {

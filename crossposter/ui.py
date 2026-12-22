@@ -23,7 +23,12 @@ ICONS = {
     "reply": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
     "repost": '<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>',
     "like": '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
-    "crosspost": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.3 10.9l7.4-4.2M8.3 13.1l7.4 4.2"/>',
+    "crosspost": '<rect x="2.5" y="3" width="12" height="9" rx="2.5"/><rect x="9.5" y="12" width="12" height="9" rx="2.5"/><path d="M15 6.5h3.5a2 2 0 0 1 2 2V10M9 17.5H5.5a2 2 0 0 1-2-2V14"/>',
+    "share": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.3 10.9l7.4-4.2M8.3 13.1l7.4 4.2"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    "send": '<path d="M12 3v12M7 8l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/>',
+    "quote": '<path d="M4 5h16v11H9l-5 4z"/><path d="M9 9h6M9 12h4"/>',
+    "caret": '<path d="M6 9l6 6 6-6"/>',
     "external": '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     "grip": '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
     "why": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
@@ -259,18 +264,49 @@ def on_badges(post: Post) -> list:
     return [badge(n) for n in dict.fromkeys([post.network] + [o["network"] for o in post.also_on])]
 
 
+def _menu_item(ic: str, label: str, sub: str | None = None, **attrs):
+    """One line of a post's Repost or Share menu: a link when given href, otherwise a button."""
+    body = (icon(ic), Span(label, Small(sub) if sub else None))
+    return A(*body, cls="menu-item", **attrs) if "href" in attrs else Button(*body, type="button", cls="menu-item", **attrs)
+
+
+def _menu(cls: str, summary, title: str, *items):
+    """A small menu under a post's button: drops down on a wide screen, slides up from the bottom on a phone."""
+    return Details(Summary(*summary, cls="act", title=title, aria_label=title),
+                   Div(Strong(title, cls="menu-title"), *items, cls="menu-box"), cls=f"act-menu {cls}")
+
+
 def action_bar(post: Post):
+    """Reply, Repost (repost, cross-post), Like and Share (copy link, send to an app, open the original).
+    Repost holds every way of passing a post to your own followers; Share only ever hands over its link."""
     k = urlencode({"key": post.key})
+    net = NETWORK_LABELS.get(post.network, post.network)
+    repost = _menu(
+        "repost-menu" + (" on-repost" if post.reposted else ""),
+        (icon("repost"), Span(post.reposts or ""), icon("caret", "icon caret")), "Repost",
+        _menu_item("repost", f"Undo repost on {net}" if post.reposted else f"Repost on {net}",
+                   None if post.reposted else f"Your {net} followers see it",
+                   hx_post=f"/act/repost?{k}", hx_target="closest footer", hx_swap="outerHTML"),
+        _menu_item("crosspost", "Cross-post to your other networks", "A copy with its pictures and a link back",
+                   href=f"/compose?crosspost={quote(post.key)}"),
+        Div(icon("quote"), Span("Quote posts are coming later"), cls="menu-item menu-note"))
+    links = [(post.network, post.url)] + [(o["network"], o.get("url")) for o in post.also_on]
+    links = [(n, safe(u)) for n, u in dict(links).items() if safe(u) != "#"]
+    copies = [_menu_item("link", "Copy link" if i == 0 else f"Copy {NETWORK_LABELS.get(n, n)} link",
+                         f"{NETWORK_LABELS.get(n, n)} link" if i == 0 and len(links) > 1 else None, data_share_copy=u)
+              for i, (n, u) in enumerate(links)]
+    share = _menu(
+        "share-menu", (icon("share"),), "Share",
+        *copies,
+        _menu_item("send", "Send to another app", "Messages, email, anything on your phone",
+                   data_share_send=links[0][1], hidden=True) if links else None,
+        _menu_item("external", f"Open on {net}", href=safe(post.url), target="_blank", rel="noopener"))
     return Footer(
         A(icon("reply"), Span(post.replies or ""), href=f"/compose?reply={quote(post.key)}", cls="act", title="Reply"),
-        Button(icon("repost"), Span(post.reposts or ""), cls="act" + (" on-repost" if post.reposted else ""),
-               hx_post=f"/act/repost?{k}", hx_target="closest footer", hx_swap="outerHTML", title="Repost"),
+        repost,
         Button(icon("like"), Span(post.likes or ""), cls="act" + (" on-like" if post.liked else ""),
                hx_post=f"/act/like?{k}", hx_target="closest footer", hx_swap="outerHTML", title="Like"),
-        A(icon("crosspost"), href=f"/compose?crosspost={quote(post.key)}", cls="act",
-          title="Cross-post to your other networks", aria_label="Cross-post to your other networks"),
-        A(icon("external"), href=safe(post.url), target="_blank", rel="noopener", cls="act",
-          title=f"Open on {NETWORK_LABELS.get(post.network, post.network)}"),
+        share,
         Div(*on_badges(post), cls="on-networks"),
         cls="actions")
 

@@ -2,6 +2,8 @@ package com.andreasthinks.crossposter
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,6 +12,7 @@ import android.os.Bundle
 import android.os.Message
 import android.util.Log
 import android.view.Gravity
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -65,6 +68,7 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             setSupportMultipleWindows(true)
         }
+        web.addJavascriptInterface(LinkBridge(), "PickmixAndroid")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
@@ -132,6 +136,27 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         val path = intent.getStringExtra(EXTRA_PATH) ?: return
         if (ready) web.loadUrl(base + path) else pendingPath = path
+    }
+
+    /** Lets a post's Share menu copy its link and open Android's share sheet, which a WebView can't do on its own.
+     *  Only answers Pickmix's own pages, never a sign-in page that happens to be open in the WebView. */
+    inner class LinkBridge {
+        @JavascriptInterface
+        fun copy(text: String) = runOnUiThread {
+            if (web.url?.startsWith(base) != true) return@runOnUiThread
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Post link", text))
+        }
+
+        @JavascriptInterface
+        fun share(text: String) = runOnUiThread {
+            if (web.url?.startsWith(base) != true) return@runOnUiThread
+            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
+            try {
+                startActivity(Intent.createChooser(send, null))
+            } catch (e: Exception) {
+                Log.w("crossposter", "no app to share with")
+            }
+        }
     }
 
     private fun openExternally(uri: Uri) {
