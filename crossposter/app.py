@@ -217,11 +217,16 @@ async def get(feed: str = "", acct: str = "", custom: str = ""):
         return shell("Home", Section(
             H1("Welcome"), P("Connect a Bluesky or Mastodon account to start reading and posting."),
             A("Connect an account", href="/settings#accounts", cls="button primary"), cls="panel"))
+    all_tabs = await home_tabs(accts)
     if not feed and not custom:
-        custom = "combined"
+        first = next((t for t in all_tabs if t.visible), None)
+        if first is None or first.lf:
+            custom = first.lf.slug if first else "combined"
+        else:
+            feed, acct = first.native
     current = None
     tabs = []
-    for t in await home_tabs(accts):
+    for t in all_tabs:
         active = (t.lf is not None and custom == t.lf.slug) or (t.lf is None and not custom and (feed, acct) == t.native)
         current = t.lf if active and t.lf else current
         if t.visible or active:
@@ -290,21 +295,41 @@ def feed_header(lf):
                    cls="row"), cls="feed-bar")
 
 
-PAGE = 25
+def seen_it_all(slug: str):
+    """The end of a feed that leaves out what you've already seen."""
+    return Div(P("You've seen everything here for now. New posts arrive every few minutes."),
+               Button("Show posts I've seen", cls="small", hx_target="closest .timeline",
+                      hx_get="/timeline?" + urlencode({"custom": slug, "seen": 1})), cls="end")
+
+
+@rt("/seen")
+async def post(req):
+    """The page reports posts once they've been on screen for a moment. Kept on this device only."""
+    idents = (await req.json()).get("posts") or []
+    cache.mark_seen(db, [i for i in idents[:200] if isinstance(i, str) and len(i) < 1000])
+    return Response(status_code=204)
 
 
 @rt("/timeline")
-async def get(feed: str = "", acct: str = "", custom: str = "", cursor: str = "", offset: int = 0, fresh: int = 0):
+async def get(feed: str = "", acct: str = "", custom: str = "", cursor: str = "", offset: int = 0, fresh: int = 0,
+              page_of: str = "", seen: int = 0):
     try:
         if custom:
-            ranked = await feeds.run(db, accounts(), custom, fresh=bool(fresh))
-            chunk = ranked[offset: offset + PAGE]
-            nxt = f"/timeline?{urlencode({'custom': custom, 'offset': offset + PAGE})}" if offset + PAGE < len(ranked) else None
+            result = await feeds.run(db, accounts(), custom, fresh=bool(fresh), page_of=page_of, include_seen=bool(seen))
+            ranked = result.ranked
+            if offset and result.id != page_of and result.hidden:
+                offset = 0  # the ranking you were scrolling is gone, and this one already leaves out what you've seen
+            chunk = ranked[offset: offset + feeds.PAGE]
+            nxt = (f"/timeline?{urlencode({'custom': custom, 'offset': offset + feeds.PAGE, 'page_of': result.id})}"
+                   if offset + feeds.PAGE < len(ranked) else None)
+            again = seen_it_all(custom) if result.hidden and not nxt else None
+            if not ranked and result.hidden:
+                return again
             if not ranked:
                 return Div("Nothing here yet. The feed fills as posts are fetched in the background; check back in a minute.",
                            cls="empty")
             community.record_shown(db, custom, [r.post.key for r in chunk], offset == 0)
-            return (*[post_card(r.post, (r.score, r.terms)) for r in chunk], load_more(nxt))
+            return (*[post_card(r.post, (r.score, r.terms)) for r in chunk], again or load_more(nxt))
         a = registry.account(db, acct)
         if not a:
             return error_box("That account isn't connected any more.")
@@ -1151,13 +1176,10 @@ async def post(code: str):
             return error_box(lf.error)
         accts = accounts()
         try:
-            await cache.refresh(db, accts, lf.feed.sources)
-            posts = feeds.pool(db, lf.feed)
-            ctx = feeds.Ctx(posts, {a.rec.handle for a in accts}, set(db.get("muted", [])))
-            ranked = await asyncio.wait_for(asyncio.to_thread(feeds.rank, lf, posts, ctx), settings.feed_timeout_seconds)
+            ranked, _, candidates = await feeds.ranking(db, accts, lf, include_seen=True)
         except Exception as e:
             return error_box(f"{type(e).__name__}: {e}")
-    return (P(Strong(f"{len(ranked)} posts"), f" matched out of {len(posts)} candidates. Top ten:", cls="muted"),
+    return (P(Strong(f"{len(ranked)} posts"), f" matched out of {candidates} candidates. Top ten:", cls="muted"),
             *[post_card(r.post, (r.score, r.terms)) for r in ranked[:10]])
 
 
@@ -1583,6 +1605,7 @@ async def get(error: str = "", ok: str = ""):
                      community.choice(db) or "", "not chosen yet")), ". They help community feed authors and never include "
                      "handles or posts.", cls="muted"), A("Privacy settings", href="/settings/privacy", cls="button"),
                          cls="panel", id="privacy"),
+                 _mix_settings(),
                  _language_settings(),
                  Section(H3("Muted accounts"), P("One handle per line. Hidden from custom feeds.", cls="muted"),
                          Form(Textarea("\n".join(db.get("muted", [])), name="muted", rows=4),
@@ -1611,6 +1634,28 @@ def _language_settings():
                                                        autocapitalize="none", autocorrect="off")),
                         Button("Save", cls="small"), method="post", action="/settings/languages", cls="stack"),
                    cls="panel")
+
+
+MIX_SHARES = (("0", "No minimum"), ("0.25", "At least a quarter"), ("0.33", "At least a third"), ("0.5", "At least half"))
+
+
+def _mix_settings():
+    share = db.get("mix_mastodon_share")
+    now = "0.33" if share is None else f"{share:g}"
+    return Section(H3("Your Mix"),
+                   P("Bluesky has more to recommend from, so Your Mix keeps room for Mastodon on every page.", cls="muted"),
+                   Form(Label("Mastodon posts", Select(*[Option(label, value=v, selected=v == now) for v, label in MIX_SHARES],
+                                                       name="share")),
+                        Button("Save", cls="small"), method="post", action="/settings/mix", cls="stack"),
+                   cls="panel", id="your-mix")
+
+
+@rt("/settings/mix")
+async def post(share: str = ""):
+    if share in dict(MIX_SHARES):
+        db.set("mix_mastodon_share", float(share))
+        feeds.invalidate(feeds.MIX)
+    return RedirectResponse("/settings#your-mix", status_code=303)
 
 
 def _browser_settings():

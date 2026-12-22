@@ -21,7 +21,7 @@ create table if not exists oauth_states (
 create table if not exists posts (
     key text primary key, account_id text not null, network text not null,
     post_id text not null, created_at real not null, fetched_at real not null,
-    sources text not null, data text not null
+    sources text not null, data text not null, active_at real not null default 0
 );
 create index if not exists posts_created on posts(created_at);
 create table if not exists notifications (
@@ -29,6 +29,7 @@ create table if not exists notifications (
     created_at real not null, data text not null, pushed integer not null default 0
 );
 create index if not exists notifications_created on notifications(created_at);
+create table if not exists seen_posts (ident text primary key, at real not null);
 create table if not exists push_subs (endpoint text primary key, data text not null, created_at real not null);
 create table if not exists cross_posts (
     id integer primary key autoincrement, created_at real not null, text text not null, results text not null
@@ -63,6 +64,15 @@ class DB:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """Bring a database made by an earlier version up to date."""
+        if "active_at" not in {r["name"] for r in self.conn.execute("pragma table_info(posts)")}:
+            self.conn.execute("alter table posts add column active_at real not null default 0")
+            self.conn.execute("update posts set active_at = created_at")
+        self.conn.execute("create index if not exists posts_active on posts(active_at)")
+        self.conn.commit()
 
     def q(self, sql: str, args=()) -> list[sqlite3.Row]:
         with self.lock:
