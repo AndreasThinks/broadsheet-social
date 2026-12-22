@@ -87,6 +87,12 @@ Starter feeds added in later versions show up under **Add more feeds** on the Fe
 install. The Feeds page also sets the order of the tabs on Home, hides feeds from Home, copies a
 feed as the starting point for a new one, and removes feeds (the file is kept as `_removed_<name>.py`).
 
+**Your Mix** is the first tab. It blends people you follow with Bluesky's For You, Popular With Friends and Discover feeds
+and with posts trending on about ten Mastodon servers. It leaves out posts you've already had on screen (remembered on
+your device for two weeks), shows at most two posts per person on a page, and keeps at least a third of each page for
+Mastodon (change that under Settings → Your Mix). It ships with the app (`crossposter/your_mix.py`), so it improves with
+updates; **Copy** it on the Feeds page to make your own.
+
 Starter feeds: **Popular in my network**, **Links worth reading**, **Quiet posters**, and
 **Across networks** (links and topics turning up on Bluesky and Mastodon at the same time).
 
@@ -112,7 +118,9 @@ def score(post: Post, ctx: Ctx) -> dict:         # a number, or named terms that
 
 - **Sources**: `bluesky:following`, `bluesky:discover`, `bluesky:feed:<at:// uri>`,
   `bluesky:list:<at:// uri>`, `mastodon:home`, `mastodon:local`, `mastodon:public`,
-  `mastodon:trending`, `mastodon:list:<id>`, `mastodon:tag:<name>`, `x:home`. The Feeds page lists
+  `mastodon:trending`, `mastodon:list:<id>`, `mastodon:tag:<name>`, `x:home`, plus the borrowed
+  `bluesky:for-you` and `bluesky:with-friends`, and `mastodon:trending-wide` (about ten servers' trends,
+  asked for every half hour). The Feeds page lists
   the exact names for your accounts.
 - **Post** has `text` (rich segments) and `plain_text`, `author`, `created_at`, `media`, `card`,
   `quote`, `likes`, `reposts`, `replies`, `quotes`, `is_reply`, `reposted_by`, `network`, `lang`.
@@ -125,6 +133,8 @@ def score(post: Post, ctx: Ctx) -> dict:         # a number, or named terms that
   sources the post came from). The editor has a reference panel listing them all.
 - Feeds rank posts from a local cache that a background job keeps fresh (every 5 minutes, last 48
   hours), so they are fast and don't hammer the APIs. Ranking stops after `FEED_TIMEOUT_SECONDS`.
+- `hide_seen=True`, `per_author=2` and `reserve={"mastodon": 1/3}` on a `Feed` shape the finished page: skip
+  posts already seen, cap each person per page, and keep room for a network or source.
 - A feed ranks at most `limit` posts (300 by default), shared evenly between the networks it reads,
   so a busy Bluesky timeline can't crowd Mastodon out before scoring (or the other way round).
 

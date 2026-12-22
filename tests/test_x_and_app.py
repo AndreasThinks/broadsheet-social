@@ -104,8 +104,11 @@ def test_feed_order_and_visibility(client):
         assert home.index("bluesky%3Afollowing") < home.index("?custom=across_networks") < home.index("?custom=combined")
         assert "bluesky%3Adiscover" in home and "mastodon%3Ahome" not in home
         assert 'href="/?custom=quiet_posters"' not in home
-        assert 'data-refresh="/timeline?custom=combined&amp;fresh=1"' in home
-        assert "feed-bar" in home
+        # Home opens on whichever tab you put first.
+        assert 'data-refresh="/timeline?feed=bluesky%3Afollowing&amp;acct=demo-bluesky"' in home
+        combined = client.get("/?custom=combined").text
+        assert 'data-refresh="/timeline?custom=combined&amp;fresh=1"' in combined
+        assert "feed-bar" in combined
     finally:
         db.set("feed_prefs", {})
 

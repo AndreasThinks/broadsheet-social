@@ -15,6 +15,10 @@ from .base import AccountRecord, NetworkAdapter, NetworkError, PostResult, SignI
 
 DISCOVER = "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot"
 MAX_BLOB = 976_560  # Bluesky's image size limit in bytes
+# Feeds run by others that build a page for whoever is signed in.
+FOR_YOU = "at://did:plc:3guzzweuqraryl3rdkimjamk/app.bsky.feed.generator/for-you"
+WITH_FRIENDS = "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/with-friends"
+NAMED_FEEDS = {"discover": DISCOVER, "for-you": FOR_YOU, "with-friends": WITH_FRIENDS}
 SENSITIVE_LABELS = {"porn", "sexual", "nudity", "graphic-media", "gore"}
 
 async def finish_login(db, code: str, state: str, iss: str) -> AccountRecord:
@@ -114,12 +118,16 @@ def to_post(pv: dict, account_id: str, reason: dict | None = None, reply: dict |
         if reply["parent"].get("uri") and "record" in reply["parent"]:
             parent = to_post(reply["parent"], account_id)
     langs = record.get("langs") or []
+    labels |= {lab.get("val") for lab in (pv.get("author") or {}).get("labels") or []}
+    labels -= {"!no-unauthenticated", None}
+    kind = (reason or {}).get("$type", "")
     return Post(
         network="bluesky", id=pv["uri"], account_id=account_id, author=author,
         created_at=parse_time(record.get("createdAt") or pv.get("indexedAt")),
         text=bsky_segments(record.get("text", ""), record.get("facets")),
         url=f"https://bsky.app/profile/{author.handle}/post/{rkey(pv['uri'])}", media=media, card=card, quote=quote,
-        reposted_by=to_account(reason["by"]) if reason and reason.get("$type", "").endswith("reasonRepost") else None,
+        reposted_by=to_account(reason["by"]) if kind.endswith("reasonRepost") else None,
+        reposted_at=parse_time(reason.get("indexedAt")) if kind.endswith("reasonRepost") else 0,
         is_reply=bool(rep), reply_to_handle=reply_handle, reply_to_id=(rep.get("parent") or {}).get("uri", ""),
         parent=parent,
         likes=pv.get("likeCount") or 0, reposts=pv.get("repostCount") or 0,
@@ -128,7 +136,8 @@ def to_post(pv: dict, account_id: str, reason: dict | None = None, reply: dict |
         content_warning=", ".join(sensitive), sensitive=bool(sensitive), lang=langs[0] if langs else "",
         extra={"uri": pv["uri"], "cid": pv.get("cid"), "like_uri": viewer.get("like"),
                "repost_uri": viewer.get("repost"), "root": rep.get("root"), "parent": rep.get("parent"),
-               **({"langs": langs} if len(langs) > 1 else {})})
+               **({"langs": langs} if len(langs) > 1 else {}), **({"labels": sorted(labels)} if labels else {}),
+               **({"pinned": True} if kind.endswith("reasonPin") else {})})
 
 
 NOTIF_KINDS = {"like": "like", "repost": "repost", "follow": "follow", "mention": "mention",
@@ -223,8 +232,8 @@ class BlueskyAdapter(NetworkAdapter):
         kind, _, arg = source.removeprefix("bluesky:").partition(":")
         if kind == "following":
             data = await self._get("app.bsky.feed.getTimeline", limit=limit, cursor=cursor)
-        elif kind in ("discover", "feed"):
-            data = await self._get("app.bsky.feed.getFeed", feed=arg or DISCOVER, limit=limit, cursor=cursor)
+        elif kind == "feed" or kind in NAMED_FEEDS:
+            data = await self._get("app.bsky.feed.getFeed", feed=arg or NAMED_FEEDS[kind], limit=limit, cursor=cursor)
         elif kind == "list":
             data = await self._get("app.bsky.feed.getListFeed", list=arg, limit=limit, cursor=cursor)
         else:

@@ -40,3 +40,9 @@ def test_home_shows_the_bag_of_the_feed_being_read():
     with TestClient(webapp.app) as c:
         page = c.get("/?custom=combined").text
         assert "Pickmix" in page and "Broadsheet" not in page
+
+
+def test_every_part_of_your_mix_has_its_own_sweet():
+    from crossposter import feeds
+    kinds = sweets.kinds(feeds.your_mix().source)
+    assert len(kinds) == len(set(kinds)) >= 6

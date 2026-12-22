@@ -30,15 +30,20 @@ SHAPES = {
             'fill="#c4683a"/>',
     "heart": f'<path d="M0 42C-34 18-46 2-46-16-46-44-10-46 0-20 10-46 46-44 46-16 46 2 34 18 0 42z" fill="{CHERRY}"/>'
              '<path d="M-32-14c0-8 5-12 10-13" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none"/>',
+    "bean": '<g transform="rotate(-28)"><path d="M-44 4c0-22 16-32 34-28 10 2 14 2 24-2 18-6 32 6 32 24 0 20-18 32-44 32S-44 24-44 4z" '
+            'fill="#8a63e6"/><path d="M-30 0c2-9 8-12 16-11" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none"/></g>',
+    "gumdrop": '<path d="M-40 34c0-46 16-76 40-76s40 30 40 76c0 8-80 8-80 0z" fill="#1fa06c"/>'
+               '<g fill="#d8f7e8"><circle cx="-12" cy="-12" r="5"/><circle cx="12" cy="-20" r="5"/><circle cx="4" cy="6" r="5"/>'
+               '<circle cx="-22" cy="16" r="5"/><circle cx="24" cy="14" r="5"/></g>',
 }
-ORDER = ("allsort", "wrapped", "gobstopper", "cola", "heart", "ring")
+ORDER = ("allsort", "wrapped", "gobstopper", "cola", "heart", "ring", "bean", "gumdrop")
 TILT = (-10, 8, -4, 14)
 
 # Where sweets poke out of a bag: x, y, size, tilt. The first is the feed's main ingredient, so it sits at the front.
 SEATS = ((33, 29, .34, -14), (64, 27, .36, 12), (48, 16, .32, 30), (77, 36, .27, -20))
 BAGS = ((COBALT, "#fff"), (MINT, "#fff"), (BANANA, "#fff"), (CHERRY, "#fff"), ("#fff", "#ff9dbb"), ("#7a5cd6", "#fff"))
 # The starter feeds keep the bags they were designed with; everyone else's comes from the feed's name.
-BAG_OF = {"combined": 4, "across_networks": 1, "links_and_reading": 2, "links_worth_reading": 2,
+BAG_OF = {"your_mix": 5, "combined": 4, "across_networks": 1, "links_and_reading": 2, "links_worth_reading": 2,
           "popular_in_my_network": 0, "quiet_posters": 3}
 NETWORK_BAG = {"bluesky": ("#cfe6ff", "#1272e6"), "mastodon": ("#e3dcff", "#6a4bd8"), "x": ("#d9d6e2", LIQUORICE)}
 

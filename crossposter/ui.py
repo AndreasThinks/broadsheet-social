@@ -276,7 +276,8 @@ def why(terms: dict[str, float], total: float):
         return Details(Summary(icon("why"), cls="why-btn", title="Why am I seeing this?"),
                        Div(f"Score {total:.3g}", cls="why-box"), cls="why")
     # The sweets on the card and in this list are the ones in the feed's bag, matched by the order of its parts.
-    rows = [Li(NotStr(sweets.sweet(sweets.kind_of(i))), Span(k), Span(f"{v:+.3g}")) for i, (k, v) in enumerate(terms.items())]
+    rows = [Li(NotStr(sweets.sweet(sweets.kind_of(i))), Span(k), Span(f"{v:+.3g}")) 
+            for i, (k, v) in enumerate(terms.items()) if v]
     earned = sweets.handful(terms)
     return Details(Summary(NotStr(earned) if earned else icon("why"), cls="why-btn", title="Why am I seeing this?",
                            aria_label="Why am I seeing this?"),
@@ -351,7 +352,7 @@ def post_card(post: Post, score: tuple[float, dict] | None = None, focus: bool =
         convo = A(label, Span("›", aria_hidden="true"), href=thread_url(post), cls="convo-link")
     return Article(*lines, head, *body, convo, action_bar(post),
                    cls="post" + (" focus" if focus else "") + (" in-thread" if in_thread else ""),
-                   data_href=None if focus else thread_url(post), id="p-" + str(abs(hash(post.key))))
+                   data_href=None if focus else thread_url(post), data_seen=None if focus or in_thread else post.ident, id="p-" + str(abs(hash(post.key))))
 
 
 THREAD_DEPTH = 3       # deeper replies are listed flat under the third level
