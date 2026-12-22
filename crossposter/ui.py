@@ -248,11 +248,15 @@ def quote_card(post: Post):
     q = post.quote
     if not q:
         return None
-    return A(Div(avatar(q.author, "xs"), name_of(q.author), Small(" ", q.author.at_handle, " · ", ago(q.created_at)),
-                 cls="quote-head"),
-             rich_text(q.text, q.network, q.account_id), media_grid(q),
-             Div(f"Poll · {len(q.poll.options)} options", cls="poll-mini") if q.poll else None,
-             href=thread_url(q), cls="quote")
+    # Not a link itself: the quoted text holds its own links (mentions, URLs, pictures), and a link inside a link
+    # makes the browser close the outer one early, which split the quote's text out of its box. The header is the
+    # link, and tapping anywhere else on the card opens it too (static/app.js).
+    href = thread_url(q)
+    return Div(A(avatar(q.author, "xs"), name_of(q.author), Small(" ", q.author.at_handle, " · ", ago(q.created_at)),
+                 href=href, cls="quote-head"),
+               rich_text(q.text, q.network, q.account_id), media_grid(q),
+               Div(f"Poll · {len(q.poll.options)} options", cls="poll-mini") if q.poll else None,
+               cls="quote", data_href=href)
 
 
 def on_badges(post: Post) -> list:
