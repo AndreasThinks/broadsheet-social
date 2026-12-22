@@ -16,12 +16,12 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from fasthtml.common import (A, Beforeware, Blockquote, Button, Code, Details, Div, Fieldset, Form, Legend, H1, H2, H3, Hidden, Img, Input, Label, Li,
-                             Link, Meta, Ol, Option, P, Pre, Script, Section, Select, Small, Span, Strong, Summary, Textarea,
+                             Link, Meta, Nav, NotStr, Ol, Option, P, Pre, Script, Section, Select, Small, Span, Strong, Summary, Textarea,
                              Ul, fast_app)
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from . import adapters as registry
-from . import cache, community, feedcheck, feeds, people, push
+from . import cache, community, feedcheck, feeds, people, push, sweets
 from . import crosspost as xpost
 from .adapters import NetworkError, Upload
 from .adapters.base import SignInExpired
@@ -32,8 +32,9 @@ from .crypto import app_secret
 from .db import DB
 from .models import NETWORK_LABELS, FeedInfo, Notification
 from .richtext import length_for
-from .ui import (action_bar, ago, account_chip, avatar, badge, conversation, emojify, error_box, icon, load_more,
-                 notification_row, page, parent_peek, poll_block, post_card, profile_url, replying_to, safe, thread_url)
+from .ui import (action_bar, ago, account_chip, avatar, badge, bag_of, conversation, emojify, error_box, icon, load_more,
+                 notification_row, page, parent_peek, poll_block, post_card, profile_url, recipe, replying_to, safe,
+                 thread_url)
 
 log = logging.getLogger("crossposter")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -85,13 +86,13 @@ def _asset_version() -> str:
 ASSET_V = _asset_version()
 
 hdrs = (
-    Meta(name="theme-color", content="#ffffff", media="(prefers-color-scheme: light)"),
-    Meta(name="theme-color", content="#121212", media="(prefers-color-scheme: dark)"),
+    Meta(name="theme-color", content="#ffc2d6", media="(prefers-color-scheme: light)"),
+    Meta(name="theme-color", content="#1b1322", media="(prefers-color-scheme: dark)"),
     Meta(name="color-scheme", content="light dark"),
     Meta(name="apple-mobile-web-app-capable", content="yes"),
     Meta(name="mobile-web-app-capable", content="yes"),
     Meta(name="apple-mobile-web-app-status-bar-style", content="default"),
-    Meta(name="apple-mobile-web-app-title", content="Broadsheet"),
+    Meta(name="apple-mobile-web-app-title", content="Pickmix"),
     Link(rel="manifest", href="/manifest.webmanifest"),
     Link(rel="apple-touch-icon", href="/static/icons/apple-touch-icon.png"),
     Link(rel="icon", type="image/png", href="/static/icons/icon-192.png"),
@@ -100,7 +101,7 @@ hdrs = (
 ) + ((Meta(name="broadsheet-browser", content="1"), Script(src="/web-files/frame.js", defer=True)) if settings.browser else ())
 
 app, rt = fast_app(
-    pico=False, hdrs=hdrs, secret_key=app_secret(), lifespan=lifespan, title="Broadsheet",
+    pico=False, hdrs=hdrs, secret_key=app_secret(), lifespan=lifespan, title="Pickmix",
     sess_https_only=settings.base_url.startswith("https://"), session_cookie="crossposter",
     before=Beforeware(auth_check, skip=[r"/login", r"/login/desktop", r"/static/.*", r"/oauth/bluesky/.*", r"/sw\.js",
                                          r"/manifest\.webmanifest", r"/favicon\.ico", r"/healthz"]),
@@ -122,24 +123,34 @@ def unread() -> int:
     return row["n"] if row else 0
 
 
-def shell(title: str, *content, active: str = "/", wide: bool = False, aside=None):
-    return page(title, *content, active=active, unread=unread(), wide=wide, aside=aside)
+def shell(title: str, *content, active: str = "/", wide: bool = False, aside=None, shelf=None):
+    return page(title, *content, active=active, unread=unread(), wide=wide, aside=aside, shelf=shelf)
 
 
-def home_aside(accts) -> list:
-    """The column beside Home on wide screens: what's new since you last looked, and where you post."""
-    n = unread()
-    news = (P(f"{n} new {'notification' if n == 1 else 'notifications'} since you last looked."),
-            A("See activity", href="/notifications")) if n else (P("Nothing new since you last looked."),)
+def whats_in(lf) -> list:
+    """What a feed rewards, as sweets, with the way in to change it."""
+    parts = recipe(lf)
+    if parts is None:
+        about = "Every post from everyone you follow, newest first." if lf.builtin else "This feed's code gives each post a single score."
+        parts = P(about)
+    if lf.path:
+        actions = Div(A("Change the mix", href=f"/feeds/{lf.slug}/edit", cls="button primary"),
+                      A("Share", href=f"/feeds/{lf.slug}/share", cls="button", title="Share it in the community directory")
+                      if lf.feed else None, cls="bag-actions")
+    else:
+        actions = Div(A("Make your own mix", href="/feeds/new/edit", cls="button primary"), cls="bag-actions")
+    return [parts, actions]
+
+
+def home_aside(accts, lf=None) -> list:
+    """The column beside Home on wide screens: what the feed you're reading is made of, and where you post."""
     x_default = xapi.post_by_default(db)
-    rows = [Li(Span(NETWORK_LABELS.get(a.network, a.network)),
-               Span(a.rec.handle + ("" if a.network != "x" or x_default else " · off by default")))
+    rows = [Li(badge(a.network), Span(a.rec.handle + ("" if a.network != "x" or x_default else " · off by default")))
             for a in accts]
     if _handoff_available(accts):
-        rows.append(Li(Span("X"), Span("finish on X")))
-    return [Section(H2("While you were away"), *news),
-            Section(H3("Your accounts", cls="aside-label"), Ul(*rows, cls="aside-accounts"),
-                    A("Manage", href="/settings#accounts"))]
+        rows.append(Li(badge("x"), Span("finish on X")))
+    return [Section(H2("What’s in the bag"), *whats_in(lf)) if lf and lf.feed else None,
+            Section(H3("Your networks"), Ul(*rows, cls="aside-accounts"), A("Manage", href="/settings#accounts"))]
 
 
 async def native_feeds(a) -> list:
@@ -172,7 +183,7 @@ def split_key(key: str) -> tuple[str, str]:
 
 @rt("/login")
 def get(error: str = ""):
-    return (page("Sign in", Section(H1("Broadsheet"), P("Enter the app password to continue."),
+    return (page("Sign in", Section(H1("Pickmix"), P("Enter the app password to continue."),
                                     Form(Input(type="password", name="password", placeholder="App password",
                                                autofocus=True, required=True, autocomplete="current-password"),
                                          Button("Sign in", cls="primary"), method="post", action="/login", cls="stack"),
@@ -225,18 +236,19 @@ async def get(feed: str = "", acct: str = "", custom: str = ""):
         active = (t.lf is not None and custom == t.lf.slug) or (t.lf is None and not custom and (feed, acct) == t.native)
         current = t.lf if active and t.lf else current
         if t.visible or active:
-            tabs.append(A(*([badge(t.networks[0])] if t.lf is None else []), t.name, href=t.href,
-                          cls="tab" + (" active" if active else ""), title=t.about or None))
+            tabs.append(A(bag_of(t.lf) if t.lf else NotStr(sweets.bag("", network=t.networks[0])), Span(t.name), href=t.href,
+                          cls="tab bag-tab" + (" active" if active else ""), title=t.about or None,
+                          aria_current="page" if active else None))
     tabs.append(A("Arrange", href="/feeds/arrange", cls="tab more-tab", title="Reorder, show or hide these tabs"))
     tabs.append(A("All feeds…", href="/feeds", cls="tab more-tab"))
     src = ("/timeline?" + urlencode({"custom": custom}) if custom
            else "/timeline?" + urlencode({"feed": feed, "acct": acct}))
     # Pulling down at the top of the page re-fetches this (custom feeds re-rank from fresh posts).
     again = ("/timeline?" + urlencode({"custom": custom, "fresh": 1}) if custom else src)
-    return shell("Read", Div(*tabs, cls="tabs"), feed_header(current) if current else None,
+    return shell("Read", feed_header(current) if current else None,
                  Div(Div(Span(cls="spinner"), "Loading", cls="more"), hx_get=src, hx_trigger="load", cls="timeline",
                      data_refresh=again),
-                 aside=home_aside(accts))
+                 aside=home_aside(accts, current), shelf=Nav(*tabs, cls="tabs shelf", aria_label="Your feeds"))
 
 
 @dataclass
@@ -287,7 +299,9 @@ def feed_header(lf):
                Div(Button("Refresh", cls="small", hx_get="/timeline?" + urlencode({"custom": lf.slug, "fresh": 1}),
                           hx_target="next .timeline"),
                    A("Edit", href=f"/feeds/{lf.slug}/edit", cls="button small") if lf.path else None,
-                   cls="row"), cls="feed-bar")
+                   cls="row"),
+               Details(Summary("What’s in the bag", Span(*[NotStr(sweets.sweet(k)) for k in sweets.kinds(lf.source)[:4]])),
+                       *whats_in(lf), cls="bag-peek") if f and lf.path else None, cls="feed-bar")
 
 
 PAGE = 25
@@ -760,7 +774,7 @@ async def post(req):
             rows.append(Li(badge(a.network), " ", a.rec.handle, ": posted",
                            f" ({len(res)} posts in a thread)" if len(res) > 1 else "",
                            f" ({left_out} attachment{'s' if left_out > 1 else ''} left out, "
-                           f"{a.label} can't take {'them' if left_out > 1 else 'it'} from Broadsheet)" if left_out else "",
+                           f"{a.label} can't take {'them' if left_out > 1 else 'it'} from Pickmix)" if left_out else "",
                            " · ", A("view", href=first.url, target="_blank", rel="noopener"), cls="ok"))
             record.append({"account": a.account_id, "ids": [r.id for r in res], "urls": [r.url for r in res]})
     db.x("insert into cross_posts(created_at, text, results) values(?, ?, ?)", (time.time(), text, json.dumps(record)))
@@ -937,7 +951,7 @@ def feed_card(lf, hidden: bool = False):
     f = lf.feed
     slug = lf.slug
     return Section(
-        Div(Div(H3(f.name if f else slug), *[badge(n) for n in lf.networks], cls="feed-title"),
+        Div(Div(bag_of(lf), H3(f.name if f else slug), *[badge(n) for n in lf.networks], cls="feed-title"),
             Small(f"{slug}.py" if lf.path else "built in", cls="muted"), cls="feed-head"),
         P(f.description) if f and f.description else None,
         P(Strong("Error: "), Code(lf.error), cls="error") if lf.error else None,
@@ -960,7 +974,7 @@ def feed_card(lf, hidden: bool = False):
 def starter_card(lf):
     f = lf.feed
     return Section(
-        Div(Div(H3(f.name if f else lf.slug), *[badge(n) for n in lf.networks], cls="feed-title"), cls="feed-head"),
+        Div(Div(bag_of(lf), H3(f.name if f else lf.slug), *[badge(n) for n in lf.networks], cls="feed-title"), cls="feed-head"),
         P(f.description) if f and f.description else None,
         Div(Form(Button("Add feed", cls="primary small"), method="post", action=f"/feeds/{lf.slug}/install"),
             Details(Summary("View source"), Pre(Code(lf.source, cls="language-python"))), cls="row"),
@@ -1213,7 +1227,7 @@ async def get(q: str = "", fresh: int = 0):
             action = A("Open", href=f"/?custom={mine[0] if mine else same}", cls="button small")
         else:
             action = A("Get", href=f"/feeds/community/{f['slug']}", cls="button small primary")
-        rows.append(Li(Div(A(H3(f["name"]), href=f"/feeds/community/{f['slug']}", cls="plain"),
+        rows.append(Li(NotStr(sweets.bag(f["slug"], f.get("sweets"))), Div(A(H3(f["name"]), href=f"/feeds/community/{f['slug']}", cls="plain"),
                            Small(f"by {f['credit']}" if f["credit"] else "shared anonymously", " · ",
                                  *[badge(n) for n in feeds.networks_of(f["sources"])], cls="muted"),
                            P(f["description"], cls="feed-desc"), Small(_stats_line(f), cls="muted"), cls="community-about"),
@@ -1301,7 +1315,7 @@ async def post(slug: str):
     return RedirectResponse(nxt, status_code=303)
 
 
-STATS_EXPLAINER = ("Once a week, Broadsheet can send a few anonymous counts about the community feeds you use: whether "
+STATS_EXPLAINER = ("Once a week, Pickmix can send a few anonymous counts about the community feeds you use: whether "
                    "they're on Home, how often you open them, how many posts you read. Never your handles, accounts or "
                    "posts, never the feeds you wrote, and no ID that links one week to the next.")
 
@@ -1544,13 +1558,13 @@ async def get(error: str = "", ok: str = ""):
                                       cls="muted")
     else:
         x_section, x_direct = None, Div(
-            H3("Post to X directly", cls="aside-label"),
+            H3("Post to X directly"),
             P("Skip the extra step, attach images and read your X timeline. This needs your own X developer app, and "
               "X charges you per post.", cls="muted"),
             A("Set up direct posting", href="/settings/x/setup", cls="button"), cls="x-direct")
     if settings.browser:
-        notify_intro = P("Mastodon can notify this browser even when Broadsheet is closed. Bluesky notifications only "
-                         "show up while Broadsheet is open.", cls="muted")
+        notify_intro = P("Mastodon can notify this browser even when Pickmix is closed. Bluesky notifications only "
+                         "show up while Pickmix is open.", cls="muted")
         notify_buttons = (Button("Turn on Mastodon notifications", id="push-on", cls="primary"),)
     else:
         notify_intro = P("On iPhone, first add this app to your home screen (Share, then Add to Home Screen) and open it "
@@ -1616,7 +1630,7 @@ def _language_settings():
 def _browser_settings():
     return Section(
         H3("This browser", id="browser"),
-        P("Everything Broadsheet knows (your sign-ins, feeds and settings) is kept in this browser only. Nothing is "
+        P("Everything Pickmix knows (your sign-ins, feeds and settings) is kept in this browser only. Nothing is "
           "stored on a server. Clearing this site's data in your browser signs you out of everything.", cls="muted"),
         P("To move to another device or browser, download a backup here and restore it there. Keep the file private: "
           "it holds your sign-ins.", cls="muted"),
@@ -1918,7 +1932,7 @@ async def post(req):
 
 @rt("/push/test")
 async def post():
-    n = await push.send(db, "Broadsheet", "Notifications are working.", "/notifications", tag="test")
+    n = await push.send(db, "Pickmix", "Notifications are working.", "/notifications", tag="test")
     return JSONResponse({"sent": n})
 
 
@@ -1930,7 +1944,7 @@ if settings.browser:
     @rt("/browser/export")
     def get():
         return Response(browser.export_zip(db, settings.data_dir), media_type="application/zip",
-                        headers={"Content-Disposition": 'attachment; filename="broadsheet-backup.zip"'})
+                        headers={"Content-Disposition": 'attachment; filename="pickmix-backup.zip"'})
 
     @rt("/browser/import")
     async def post(req):
@@ -1956,8 +1970,8 @@ if settings.browser:
 @rt("/manifest.webmanifest")
 def get():
     return Response(json.dumps({
-        "name": "Broadsheet", "short_name": "Broadsheet", "id": "/", "start_url": "/", "scope": "/",
-        "display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff",
+        "name": "Pickmix", "short_name": "Pickmix", "id": "/", "start_url": "/", "scope": "/",
+        "display": "standalone", "background_color": "#ffc2d6", "theme_color": "#ffc2d6",
         "description": "Read and post across Bluesky, Mastodon and more.",
         "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
                   {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},

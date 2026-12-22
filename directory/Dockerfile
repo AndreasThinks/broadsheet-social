@@ -1,4 +1,4 @@
-# Broadsheet's website: downloads, the community directory and the browser version. Built from the repo root: it shares
+# Pickmix's website: downloads, the community directory and the browser version. Built from the repo root: it shares
 # the feed checks, starter feeds and fonts, and packs the app itself for the browser version.
 FROM python:3.12-slim
 WORKDIR /app

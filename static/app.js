@@ -1,4 +1,4 @@
-// Broadsheet client: service worker, video and the media viewer, composer counters and @mentions, push sign-up, arranging tabs,
+// Pickmix client: service worker, video and the media viewer, composer counters and @mentions, push sign-up, arranging tabs,
 // pull to refresh.
 (function () {
   "use strict";
@@ -589,6 +589,8 @@
       if (navigator.clipboard) navigator.clipboard.writeText(field.value).then(done, function () { document.execCommand("copy"); done(); });
       else { document.execCommand("copy"); done(); }
     });
+    var picked = document.querySelector(".shelf .tab.active");
+    if (picked) picked.parentNode.scrollLeft = picked.offsetLeft - (picked.parentNode.clientWidth - picked.offsetWidth) / 2;
     var on = document.getElementById("push-on");
     if (on) on.addEventListener("click", function () { enablePush().catch(function (e) { status(String(e)); }); });
     var test = document.getElementById("push-test");

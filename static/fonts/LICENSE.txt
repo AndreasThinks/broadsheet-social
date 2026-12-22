@@ -1,2 +1,2 @@
-Inter (https://github.com/rsms/inter) and Newsreader (https://github.com/productiontype/Newsreader), Latin subsets from Google Fonts.
+Bagel Fat One (https://github.com/JAMO-TYPEFACE/BagelFat) and DM Sans (https://github.com/googlefonts/dm-fonts), Latin subsets from Google Fonts.
 Both are licensed under the SIL Open Font License 1.1: https://openfontlicense.org

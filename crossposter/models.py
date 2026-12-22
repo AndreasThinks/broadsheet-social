@@ -87,7 +87,7 @@ class Poll:
     expired: bool = False
     voted: bool = False
     own_votes: list[int] = field(default_factory=list)
-    can_vote: bool = False         # whether Broadsheet can cast a vote on this network
+    can_vote: bool = False         # whether Pickmix can cast a vote on this network
 
     @property
     def closed(self) -> bool:

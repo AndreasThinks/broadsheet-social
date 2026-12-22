@@ -1,4 +1,4 @@
-"""Broadsheet's website: the app downloads and desktop updates (see releases.py), and the community feed directory, which
+"""Pickmix's website: the app downloads and desktop updates (see releases.py), and the community feed directory, which
 lists shared feeds with their download counts and anonymous weekly stats, takes submissions from the app, and gives
 maintainers a review queue.
 
@@ -28,7 +28,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
-from .releases import APPS, DESKTOP, Refused, Releases, verify
+from crossposter import sweets
+
+from .releases import APPS, DESKTOP, SAVE_AS, Refused, Releases, verify
 from .store import MIN_REPORTS, Rejected, Store
 
 ROOT = Path(__file__).resolve().parent
@@ -43,7 +45,7 @@ store = Store(DATA_DIR / "directory.db")
 store.seed(REPO / "feeds", os.environ.get("SEED_CREDIT", "AndreasThinks"))
 releases = Releases(DATA_DIR / "releases")
 
-hdrs = (Meta(name="color-scheme", content="light dark"), Link(rel="stylesheet", href="/static/site.css"),
+hdrs = (Meta(name="color-scheme", content="light dark"), Meta(name="theme-color", content="#ffc2d6"), Link(rel="stylesheet", href="/static/site.css"),
         Link(rel="icon", type="image/png", href="/static/icons/icon-192.png"))
 app, rt = fast_app(pico=False, hdrs=hdrs, secret_key=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
                    session_cookie="broadsheet_feeds", sess_https_only=os.environ.get("HTTPS", "1") == "1")
@@ -80,14 +82,15 @@ def layout(title: str, *content, active: str = "/", session=None, main_cls: str 
     links = [("/feeds", "Feeds"), ("/download", "Download"), ("/privacy", "Privacy")]
     if session is not None and is_admin(session):
         links.append(("/review", f"Review {len(store.queue()) or ''}".strip()))
-    return (Title(f"{title} · Broadsheet"),
-            Header(Div(A("Broadsheet", href="/", cls="brand"),
+    return (Title(f"{title} · Pickmix"),
+            NotStr(sweets.sprite()),
+            Header(Div(A(NotStr(sweets.logo()), "Pickmix", href="/", cls="brand"),
                        Nav(*[A(label, href=h, cls="active" if h == active else None,
                                aria_current="page" if h == active else None) for h, label in links],
                            cls="nav", aria_label="Sections"),
-                       A("Open Broadsheet", href="/web", cls="button primary open"), cls="wrap"), cls="masthead"),
+                       A("Open Pickmix", href="/web", cls="button primary open"), cls="wrap"), cls="masthead"),
             Main(*content, cls=f"wrap {main_cls}"),
-            Footer(Div(Span("Broadsheet runs on your device or in your browser. Your accounts and posts never pass through "
+            Footer(Div(Span("Pickmix runs on your device or in your browser. Your accounts and posts never pass through "
                             "this site."),
                        A("Source on GitHub", href=SOURCE_URL), A("Privacy", href="/privacy"), cls="wrap"), cls="footer"))
 
@@ -129,8 +132,8 @@ def feed_card(f: dict, cta: bool = True):
     usage = (f"{n(s['users'])} people this week" if s else
              f"{n(f['downloads'])} download{'s' if f['downloads'] != 1 else ''}" if f["downloads"] else None)
     return Article(
-        Span("New", cls="new-badge") if is_new(f) and not s else None,
-        H3(A(f["name"], href=f"/feeds/{f['slug']}")),
+        Div(bag(f["slug"], f["source"]), H3(A(f["name"], href=f"/feeds/{f['slug']}")),
+            Span("New", cls="new-badge") if is_new(f) and not s else None, cls="card-head"),
         P(f["description"], cls="desc"),
         Div(Span(f"by {f['credit']}" if f["credit"] else "Shared anonymously"), Span(*pills(f["sources"])), cls="card-foot"),
         P(usage, cls="usage") if usage else None,
@@ -145,12 +148,12 @@ def feed_card(f: dict, cta: bool = True):
 PLATFORMS = (
     ("android", "Android", "Broadsheet-android.apk", "Download APK", "Android 8 or later",
      ("Open the downloaded file.", "Allow installs from your browser when Android asks.",
-      "To update, install a new APK over the old one, or let Obtainium do it.")),
-    ("windows", "Windows", "Broadsheet-windows.zip", "Download for Windows", "",
-     ("Unzip the download.", ("Open ", Code("Broadsheet.exe"), "."),
+      "This APK still has the old name and look, Broadsheet. For Pickmix, use Obtainium (see Questions).")),
+    ("windows", "Windows", "Pickmix-windows.zip", "Download for Windows", "",
+     ("Unzip the download.", ("Open ", Code("Pickmix.exe"), "."),
       ("Windows warns you the first time. Choose ", Strong("More info"), ", then ", Strong("Run anyway"), "."))),
-    ("mac", "macOS", "Broadsheet-macos.zip", "Download for Mac", "",
-     ("Unzip it and move Broadsheet to Applications.",
+    ("mac", "macOS", "Pickmix-macos.zip", "Download for Mac", "",
+     ("Unzip it and move Pickmix to Applications.",
       ("The first time, right-click it and choose ", Strong("Open"), "."))),
 )
 OS_NAMES = {key: label for key, label, *_ in PLATFORMS}
@@ -239,9 +242,9 @@ def picture_post(name, nets, when, replies, likes, look, text, arriving=False):
 
 
 def app_picture():
-    """A drawing of the reading view, with made-up people, so the front page shows what Broadsheet looks like. home.js keeps
+    """A drawing of the reading view, with made-up people, so the front page shows what Pickmix looks like. home.js keeps
     it ticking over: new posts arrive from the queue, likes count up, and a post seen on a second network folds into one."""
-    return Div(Div(Strong("Broadsheet"), Span("Read", cls="on"), Span("Activity"), Span("Feeds"), cls="pic-bar"),
+    return Div(Div(NotStr(sweets.logo()), Strong("Pickmix"), Span("Read", cls="on"), Span("Activity"), Span("Feeds"), cls="pic-bar"),
                Div(Span("Following", cls="on"), Span("Across networks"), Span("Links worth reading"), Span("Quiet posters"),
                    cls="pic-tabs"),
                Div(cls="pic-pill"),
@@ -250,33 +253,28 @@ def app_picture():
                cls="app-picture", aria_hidden="true")
 
 
-# The hero picture: one post with its "Why this post" box open, beside the rule that scored it. The part names and the code
-# are from feeds/across_networks.py, so what the picture shows is what that feed really does.
-WHY_TERMS = (("on other networks", "+2.41"), ("people sharing the link", "+1.08"), ("tags used elsewhere", "+0.31"))
-WHY_RULE = """# Across networks · by AndreasThinks
-def score(post, ctx):
-    nets = len(ctx.networks_discussing(post))
-    return {
-        "on other networks": 4 * (nets - 1) * decay,
-        "people sharing the link": 1.5 * ctx.log1p(...),
-        "tags used elsewhere": 0.5 * min(shared_tags, 3),
-    }"""
+# The hero picture: the feeds on their shelf, one post with the sweets that earned its place, and what's in that feed's bag.
+# The bag is read from feeds/across_networks.py, so what the picture shows is what that feed really does.
+ACROSS = (REPO / "feeds" / "across_networks.py").read_text()
+WHY_TERMS = {"on other networks": 2.41, "people sharing the link": 1.08, "tags used elsewhere": 0.31, "engagement": 0.62}
+SHELF = (("links_and_reading", "Links worth reading"), ("across_networks", "Across networks"),
+         ("popular_in_my_network", "Popular in my network"), ("quiet_posters", "Quiet posters"))
+
+
+def bag(slug: str, source: str = "") -> NotStr:
+    return NotStr(sweets.bag(slug, sweets.kinds(source)))
 
 
 def why_picture():
     name, nets, when, replies, likes, look, text = PICTURE_POSTS[0]
     return Div(
-        Div(Div(Span("Following"), Span("Across networks", cls="on"), Span("Links worth reading"), Span("Quiet posters"),
-                cls="pic-tabs"),
-            Div(Span(face(*look), Span(*[Span(NotStr(NET_ICONS[k]), cls=f"pic-badge {k}") for k in nets], cls="pic-badges"),
-                     cls="pic-av"),
-                Div(Div(Strong(name), Span(f" · {when}"), cls="pic-who"), P(text),
-                    P(f"Also on {NETS[nets[1]]} · shown once", cls="pic-also"),
-                    Div(Strong("Why this post"), *[Div(Span(k), Span(v)) for k, v in WHY_TERMS],
-                        Div(Span("total"), Span("3.80"), cls="total"), cls="pic-why")),
-                cls="pic-post"),
-            cls="pic-card"),
-        Pre(Code(WHY_RULE), cls="pic-rule"),
+        Div(*[Div(bag(slug, (REPO / "feeds" / f"{slug}.py").read_text()), Span(label),
+                  cls="pic-bag on" if slug == "across_networks" else "pic-bag") for slug, label in SHELF], cls="pic-shelf"),
+        Div(Div(Span(face(*look), cls="pic-av"),
+                Div(Strong(name), Span(*[Span(NETS[k], cls=f"pill pill-{k}") for k in nets], Span(when)), cls="pic-who"),
+                Span(NotStr(sweets.handful(WHY_TERMS)), cls="pic-earned"), cls="pic-top"),
+            P(text), cls="pic-card"),
+        Div(Strong("What’s in the bag"), Ul(NotStr(sweets.recipe(ACROSS)), cls="recipe"), cls="pic-card pic-recipe"),
         cls="why-picture", aria_hidden="true")
 
 
@@ -294,9 +292,9 @@ def write_picture():
 
 
 FEED_STEPS = (("Pick one", "Browse feeds other readers wrote, and try any of them in your browser first."),
-              ("See why", "Every post can show the score behind it, part by part."),
-              ("Change it", "Start a new feed from any one and adjust the rule. It's a few lines of Python."),
-              ("Share it back", "Send it to the directory from the app. A person reads it before it's listed."))
+              ("See why", "Each post carries the sweets that earned its place. Tap them for the numbers."),
+              ("Change the mix", "Start a new feed from any one and adjust the rule. It's a few lines of Python."),
+              ("Pass the bag round", "Send it to the directory from the app. A person reads it before it's listed."))
 SHARE_STEPS = (("Send it from the app", "Name it, describe it, and credit yourself or stay anonymous."),
                ("Automatic checks", "It can't reach the network or your files, only the feed tools."),
                ("A person reads it", "A maintainer approves it or asks for changes."),
@@ -308,11 +306,11 @@ def get(session):
     rel = releases.current()
     top = sorted(store.feeds(), key=sort_key("downloads"), reverse=True)[:3]
     direct = [A(label, href=f"/downloads/{fname}") for _, label, fname, *_ in PLATFORMS]
-    return layout("Timelines ranked by rules you can read", Div(
+    return layout("All your feeds, mixed your way", Div(
         Div(Div(P("Bluesky · Mastodon · X", cls="kicker"),
-                H1("A timeline ranked by rules you can read."),
-                P("Broadsheet brings your networks into one timeline, then lets you choose how it's ordered. Pick a feed the "
-                  "community wrote, see exactly why each post is there, and change anything you don't like.", cls="dek"),
+                H1("Pick your people. Mix your feed."),
+                P("All your social feeds in one place, ordered by rules you choose. Pick a feed the community made, see why "
+                  "each post is there, and change the mix whenever you like.", cls="dek"),
                 Div(A("Open in your browser", href="/web", cls="button primary large", id="door-web"),
                     A("Download the app", href="/download", cls="button large", id="door-download"), cls="row doors"),
                 P(Span("Free, no account"), Span("Nothing stored on our server"), Span("Open source"), cls="reassure"),
@@ -352,7 +350,8 @@ def get(session):
     rel = releases.current()
     platforms = []
     for key, label, fname, button, needs, steps in PLATFORMS:
-        size = f"{rel['sizes'][fname] / 1048576:.0f} MB" if rel and fname in rel["sizes"] else ""
+        stored = next((old for old, new in SAVE_AS.items() if new == fname), fname)
+        size = f"{rel['sizes'][stored] / 1048576:.0f} MB" if rel and stored in rel["sizes"] else ""
         platforms.append(Section(
             Div(H2(label), Span(" · ".join(x for x in (needs, size) if x), cls="muted small"), cls="platform-head"),
             A(button, href=f"/downloads/{fname}", cls="button primary") if rel else Span("Coming soon", cls="muted"),
@@ -373,11 +372,11 @@ def get(session):
             f"Built from commit {rel['commit'][:7]} on {day(rel['published_at'])}." if rel else
             "The first build hasn't been published yet."))
     return layout("Download", Div(
-        P("Download", cls="kicker"), H1("Get Broadsheet"),
+        P("Download", cls="kicker"), H1("Get Pickmix"),
         P("The same app on every platform. It runs entirely on your device.", cls="dek"),
         Div(Div(*platforms, cls="platforms"),
             Div(Section(H2("Or skip the install"),
-                        P("Broadsheet also runs inside a web page, with Bluesky and Mastodon. Your accounts stay in that "
+                        P("Pickmix also runs inside a web page, with Bluesky and Mastodon. Your accounts stay in that "
                           "browser."),
                         A("Open in your browser", href="/web", cls="button")),
                 Section(H2("Questions"), *[Details(Summary(q), P(*(a if isinstance(a, tuple) else (a,)))) for q, a in faq],
@@ -407,11 +406,12 @@ def _release_file(name: str):
     if not path:
         return Response("Not published yet.", status_code=404)
     # no-cache: browsers and the desktop app always revalidate, so a new build shows up straight away
-    return FileResponse(path, filename=name if name in APPS else None, headers={"Cache-Control": "no-cache"})
+    return FileResponse(path, filename=SAVE_AS.get(name, name) if name in APPS else None, headers={"Cache-Control": "no-cache"})
 
 
 @rt("/downloads/{name}")
 def get(name: str):
+    name = {new: old for old, new in SAVE_AS.items()}.get(name, name)
     return _release_file(name) if name in APPS else Response("Not found", status_code=404)
 
 
@@ -460,7 +460,7 @@ def browser_client_metadata(base_url: str) -> dict:
     """Must match crossposter.adapters.bluesky_oauth.browser_client_metadata (a test checks they agree)."""
     return {
         "client_id": f"{base_url}/oauth/bluesky/client-metadata.json",
-        "client_name": "Broadsheet",
+        "client_name": "Pickmix",
         "client_uri": base_url,
         "application_type": "web",
         "grant_types": ["authorization_code", "refresh_token"],
@@ -513,20 +513,13 @@ def get(fname: str):
 
 # ---------- directory ----------
 
-def explain(source: str) -> tuple[list[str], list[str]]:
-    """A feed's own explanation (its docstring, as paragraphs) and the names of the parts its score() adds up."""
+def explain(source: str) -> list[str]:
+    """A feed's own explanation: its docstring, as paragraphs."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
-        return [], []
-    paras = [" ".join(p.split()) for p in (ast.get_docstring(tree) or "").split("\n\n") if p.strip()]
-    parts = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "score":
-            for ret in ast.walk(node):
-                if isinstance(ret, ast.Return) and isinstance(ret.value, ast.Dict):
-                    parts += [k.value for k in ret.value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
-    return paras, list(dict.fromkeys(parts))
+        return []
+    return [" ".join(p.split()) for p in (ast.get_docstring(tree) or "").split("\n\n") if p.strip()]
 
 
 def source_label(src: str) -> str:
@@ -577,7 +570,7 @@ def get(session):
         P(A("← All feeds", href="/feeds"), cls="small"),
         P("For authors", cls="kicker"), H1("Write and share a feed"),
         P("A feed is a Python file with a name, the timelines it reads, and a score() function that ranks posts.", cls="dek"),
-        Ol(Li("In Broadsheet, open Feeds and choose New feed, or copy one you like."),
+        Ol(Li("In Pickmix, open Feeds and choose New feed, or copy one you like."),
            Li("Save it and use it for a while. Preview shows the top posts and why each one ranked."),
            Li("When you're happy, choose Share with the community. The app checks for anything personal first, such as "
               "one of your lists."),
@@ -603,7 +596,7 @@ def get(slug: str, session):
     if not f:
         return Response("No feed by that name.", status_code=404)
     s = f["stats"]
-    paras, parts = explain(f["source"])
+    paras, mix = explain(f["source"]), sweets.recipe(f["source"])
     usage = None
     if s:
         weeks = store.weekly(slug, 12)
@@ -654,23 +647,24 @@ def get(slug: str, session):
     versions = store.versions(slug)
     return layout(f["name"], Div(
         P(A("← All feeds", href="/feeds"), cls="small"),
-        P("Community feed", cls="kicker"), H1(f["name"]),
+        Div(bag(slug, f["source"]), Div(P("Community feed", cls="kicker"), H1(f["name"])), cls="feed-top"),
         P(Span(f"by {f['credit']}" if f["credit"] else "Shared anonymously"),
           f" · version {f['version']} · updated {day(f['updated_at'])} · reads ",
           ", ".join(source_label(x) for x in f["sources"]), cls="muted small"),
         Div(*[P(p) for p in (paras or [f["description"]])], cls="explain"),
-        Section(H2("What it rewards"), Ul(*[Li(p[:1].upper() + p[1:]) for p in parts], cls="rewards"),
-                P("A post's score is these added together.", cls="muted small"), cls="block") if parts else None,
+        Section(H2("What’s in the bag"), Ul(NotStr(mix), cls="recipe"),
+                P("A post's score is these added together. The number is how much each part counts.", cls="muted small"),
+                cls="block") if mix else None,
         Details(Summary(Strong("Read the code"), Span(f" · {len(f['source'].splitlines())} lines of Python", cls="muted")),
                 Pre(Code(f["source"])), id="code", cls="code-fold"),
         usage, cls="content"),
         Div(Section(A("Open in your browser", href=try_link(slug), cls="button primary large"),
-                    P("Opens Broadsheet in this browser on this feed, where you can add it. Nothing to install.",
+                    P("Opens Pickmix in this browser on this feed, where you can add it. Nothing to install.",
                       cls="muted small"),
                     P("Have the app? Go to ", Strong(f"Feeds › Community › {f['name']}"), ".", cls="small have-app"),
                     cls="add-box"),
             Section(H3("Checks"), Ul(Li(Span("✓", cls="yes"), "No network or file access"),
-                                     Li(Span("✓", cls="yes"), "Only Broadsheet's feed helpers and the standard maths tools"),
+                                     Li(Span("✓", cls="yes"), "Only Pickmix's feed helpers and the standard maths tools"),
                                      Li(Span("✓", cls="yes"), "Read by a maintainer before listing"), cls="checks")),
             Section(H3("Use"), numbers, cls="quiet"),
             Section(H3("Versions"), Ol(*[Li(Strong(str(v["version"])), f" · {day(v['created_at'])} · ",
@@ -686,7 +680,7 @@ def get(session):
          "posts_liked_or_replied": 6, "tab_position": 2}]}
     return layout("Privacy", Div(
         P("Privacy", cls="kicker"), H1("Where your data goes"),
-        P("Broadsheet is local-first. Your accounts, posts and the feeds you write stay on your device, and this site "
+        P("Pickmix is local-first. Your accounts, posts and the feeds you write stay on your device, and this site "
           "only knows what's on this page.", cls="dek"),
         Section(H2("What stays with you"),
                 Ul(Li(Strong("The apps"), " keep your accounts, feeds and database in your own user data folder on "
@@ -820,6 +814,7 @@ def _public(f: dict, with_source: bool = False) -> dict:
     keys = ["slug", "name", "description", "sources", "credit", "version", "created_at", "updated_at", "downloads",
             "downloads_week", "stats"]
     d = {k: f[k] for k in keys}
+    d["sweets"] = sweets.kinds(f["source"])  # what the app draws in the feed's bag, before it has the source
     if with_source:
         d["source"] = f["source"]
         d["versions"] = store.versions(f["slug"])

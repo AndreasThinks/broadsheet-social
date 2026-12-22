@@ -68,7 +68,7 @@ def default_networks_off(post: Post) -> set[str]:
 
 
 def can_take(network: str, mime: str) -> bool:
-    """Whether Broadsheet can put this kind of file on that network."""
+    """Whether Pickmix can put this kind of file on that network."""
     if mime.startswith("image/"):
         return True
     if mime.startswith("video/"):

@@ -1,7 +1,7 @@
 """Keep the desktop app's code in step with main, without reinstalling.
 
 On each launch the app runs the newest code it has: either the code it shipped with, or a newer bundle
-it downloaded earlier into <data>/updates/ from Broadsheet's website. After the window is up it checks the release manifest, and
+it downloaded earlier into <data>/updates/ from Pickmix's website. After the window is up it checks the release manifest, and
 if there's newer code it downloads it for next time. If the new code needs libraries this shell doesn't
 have, it reports that a new download of the app is needed instead.
 

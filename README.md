@@ -1,8 +1,11 @@
-# Broadsheet
+# Pickmix
+
+*Pick your people. Mix your feed. Pass the bag round.*
 
 Read and post across Bluesky, Mastodon and X from one small, self-hosted app.
 It is written in Python with [FastHTML](https://fastht.ml), runs on your laptop, and installs on
-your phone as a web app with real push notifications.
+your phone as a web app with real push notifications. It used to be called Broadsheet, and some addresses, file names
+and the repository still say so.
 
 - **Sign in with OAuth** to Bluesky (full atproto OAuth: PAR, PKCE, DPoP) and to Mastodon or any
   server that speaks the Mastodon API (GoToSocial, Pleroma, Akkoma, Pixelfed, ...). Several accounts
@@ -130,7 +133,7 @@ your app password; don't load feed files from people you don't trust.
 
 ## Community feeds
 
-[Broadsheet Feeds](https://broadsheet-feeds-production.up.railway.app) is a directory of feeds people have
+[Pickmix Feeds](https://broadsheet-feeds-production.up.railway.app) is a directory of feeds people have
 shared. In the app, **Feeds › Community** lists them with their code, download counts and how they're
 doing; **Get** shows what a feed reads and its code before adding it to Home. To share one of yours,
 choose **Share** on its card: the app checks it for anything personal (one of your lists, a handle),
@@ -149,7 +152,7 @@ Settings › Privacy shows the exact report and turns it off. The directory fold
 weekly totals and discards it, keeps no IP addresses, and shows a figure only once 10 apps report it.
 
 The directory itself is `directory/` (FastHTML + SQLite), deployed as its own Railway service from
-`directory/Dockerfile` with a volume at `/data`. The same site is Broadsheet's home page and serves the downloads.
+`directory/Dockerfile` with a volume at `/data`. The same site is Pickmix's home page and serves the downloads.
 The apps used to be on GitHub Pages; `.github/workflows/pages-forward.yml` turns that into a forwarding site so
 desktop apps installed from there move over on their next update. `ADMIN_PASSWORD` opens the review queue at `/review`.
 Run it locally with `HTTPS=0 ADMIN_PASSWORD=pw python -m directory.app` (port 5002) and point the app

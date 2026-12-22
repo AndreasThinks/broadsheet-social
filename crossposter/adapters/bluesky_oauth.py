@@ -7,7 +7,7 @@ Three client modes:
 - Loopback development client, used automatically when BASE_URL is http://127.0.0.1. No metadata to
   host, no client secret; sessions are shorter.
 - Public browser client, for the browser build (crossposter/browser.py). The metadata document is still a URL,
-  served by the Broadsheet home page, but there is no client key: tokens never leave the browser.
+  served by the Pickmix home page, but there is no client key: tokens never leave the browser.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def client_metadata() -> dict:
         return browser_client_metadata(settings.base_url)
     return {
         "client_id": client_id(),
-        "client_name": "Broadsheet",
+        "client_name": "Pickmix",
         "client_uri": settings.base_url,
         "application_type": "web",
         "grant_types": ["authorization_code", "refresh_token"],
@@ -82,7 +82,7 @@ def browser_client_metadata(base_url: str) -> dict:
     """The public client the browser build signs in as. The home page serves this at its client_id."""
     return {
         "client_id": f"{base_url}/oauth/bluesky/client-metadata.json",
-        "client_name": "Broadsheet",
+        "client_name": "Pickmix",
         "client_uri": base_url,
         "application_type": "web",
         "grant_types": ["authorization_code", "refresh_token"],

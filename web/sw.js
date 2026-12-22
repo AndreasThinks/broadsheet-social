@@ -1,4 +1,4 @@
-// Service worker for Broadsheet in the browser.
+// Service worker for Pickmix in the browser.
 //
 // The app runs as Python inside a Web Worker owned by the page at /web. The app's own pages are shown in a frame
 // on that page, and every request the frame makes arrives here: we pass it to the page, which asks the worker, and
@@ -52,14 +52,14 @@ function escapeTo(target) {
 
 async function toApp(req, isNavigation) {
   const pages = await shells();
-  if (!pages.length) return isNavigation ? fetch(req) : new Response("Broadsheet isn't running.", { status: 503 });
+  if (!pages.length) return isNavigation ? fetch(req) : new Response("Pickmix isn't running.", { status: 503 });
   const body = req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer();
   const msg = { method: req.method, url: req.url, headers: [...req.headers], body };
   let res;
   try {
     res = await Promise.any(pages.map((c) => ask(c, msg)));
   } catch (e) {
-    return new Response("Broadsheet isn't running in another tab.", { status: 503 });
+    return new Response("Pickmix isn't running in another tab.", { status: 503 });
   }
   const headers = new Headers(res.headers);
   const location = headers.get("location");
@@ -79,9 +79,9 @@ async function toApp(req, isNavigation) {
 // Mastodon pushes notifications straight to this browser (see the push routes in the app).
 self.addEventListener("push", (event) => {
   let data = {};
-  try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: "Broadsheet", body: event.data.text() }; }
+  try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: "Pickmix", body: event.data.text() }; }
   const n = data.notification || data;
-  event.waitUntil(self.registration.showNotification(n.title || "Broadsheet", {
+  event.waitUntil(self.registration.showNotification(n.title || "Pickmix", {
     body: n.body || "",
     icon: n.icon || "/static/icons/icon-192.png",
     tag: n.notification_id ? `mastodon-${n.notification_id}` : n.tag,

@@ -12,7 +12,7 @@ import httpx
 from ..crypto import decrypt_json, encrypt_json
 from ..models import Account, FeedInfo, Notification, Page, Post
 
-USER_AGENT = "Broadsheet/0.1 (+https://github.com/AndreasThinks/broadsheet-social)"
+USER_AGENT = "Pickmix/0.1 (+https://github.com/AndreasThinks/broadsheet-social)"
 _client: httpx.AsyncClient | None = None
 _locks: dict[str, tuple[object, asyncio.Lock]] = {}
 
@@ -188,7 +188,7 @@ class NetworkAdapter(ABC):
 
     async def vote(self, post: Post, choices: list[int]):
         """Vote in the post's poll; returns the updated Poll. Optional."""
-        raise NetworkError(f"Voting in polls isn't possible on {self.label} from Broadsheet.")
+        raise NetworkError(f"Voting in polls isn't possible on {self.label} from Pickmix.")
 
     async def max_chars(self) -> int:
         return self.char_limit

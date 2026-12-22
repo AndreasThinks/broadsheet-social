@@ -47,9 +47,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        status = TextView(this).apply { text = getString(R.string.starting); gravity = Gravity.CENTER; setTextColor(Color.GRAY) }
+        status = TextView(this).apply { text = getString(R.string.starting); gravity = Gravity.CENTER; setTextColor(Color.parseColor("#17132b")) }
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#f7f7fb"))
+            setBackgroundColor(Color.parseColor("#ffc2d6"))
             addView(web)
             addView(status)
         }
@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 Log.e("crossposter", "start failed", e)
-                runOnUiThread { status.text = "Broadsheet couldn't start:\n${e.message}" }
+                runOnUiThread { status.text = "Pickmix couldn't start:\n${e.message}" }
             }
         }
     }

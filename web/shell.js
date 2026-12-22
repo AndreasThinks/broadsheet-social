@@ -1,4 +1,4 @@
-// The page at /web: starts Broadsheet's Python in a Web Worker and shows the app in a frame.
+// The page at /web: starts Pickmix's Python in a Web Worker and shows the app in a frame.
 // The service worker (sw.js) sends every request the frame makes here, and we pass it to the worker.
 (function () {
   "use strict";
@@ -22,7 +22,7 @@
     return;
   }
   if (!("serviceWorker" in navigator) || !window.Worker || !window.indexedDB || !window.WebAssembly) {
-    fail("This browser can't run Broadsheet. Try a recent Chrome, Edge, Firefox or Safari, outside private browsing.");
+    fail("This browser can't run Pickmix. Try a recent Chrome, Edge, Firefox or Safari, outside private browsing.");
     return;
   }
 
@@ -73,7 +73,7 @@
       var loc = frame.contentWindow.location;
       if (loc.origin !== location.origin) return;
       history.replaceState(null, "", "/web" + (loc.pathname === "/" ? "" : loc.pathname) + loc.search + loc.hash);
-      document.title = frame.contentDocument.title || "Broadsheet";
+      document.title = frame.contentDocument.title || "Pickmix";
     } catch (e) { /* not ours */ }
   });
 
@@ -101,7 +101,7 @@
   function guarded() {
     return run().catch(function (e) {
       console.error(e);
-      fail("Broadsheet couldn't start: " + e.message + " Reload the page to try again.");
+      fail("Pickmix couldn't start: " + e.message + " Reload the page to try again.");
     });
   }
 
@@ -109,7 +109,7 @@
   if (navigator.locks) {
     navigator.locks.request("broadsheet-browser", { ifAvailable: true }, function (lock) {
       if (!lock) {
-        fail("Broadsheet is already open in another tab. Close that tab, then reload this one.");
+        fail("Pickmix is already open in another tab. Close that tab, then reload this one.");
         return;
       }
       return guarded().then(function () { return new Promise(function () {}); });  // hold the lock while open

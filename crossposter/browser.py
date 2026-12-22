@@ -1,4 +1,4 @@
-"""Running Broadsheet inside a web page, with no server holding anyone's data.
+"""Running Pickmix inside a web page, with no server holding anyone's data.
 
 The browser build loads this package into Pyodide (Python compiled to WebAssembly) in a Web Worker. The page's
 service worker hands every request from the app's frame to `handle`, which calls the ASGI app directly. Accounts,
@@ -148,7 +148,7 @@ def import_zip(db, data_dir: Path, blob: bytes) -> None:
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         names = set(z.namelist())
         if "crossposter.db" not in names:
-            raise ValueError("That isn't a Broadsheet backup.")
+            raise ValueError("That isn't a Pickmix backup.")
         with db.lock:
             db.conn.close()
             for name in names:
