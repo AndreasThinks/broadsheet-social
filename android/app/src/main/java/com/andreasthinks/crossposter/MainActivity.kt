@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -24,6 +25,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.concurrent.thread
 
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val base = "http://127.0.0.1:$PORT"
     private lateinit var web: WebView
     private lateinit var status: TextView
+    private lateinit var root: FrameLayout
     private var ready = false
     private var pendingPath: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -50,9 +53,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        status = TextView(this).apply { text = getString(R.string.starting); gravity = Gravity.CENTER; setTextColor(Color.parseColor("#17132b")) }
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#ffc2d6"))
+        status = TextView(this).apply { text = getString(R.string.starting); gravity = Gravity.CENTER; setTextColor(getColor(R.color.pickmix_text)) }
+        root = FrameLayout(this).apply {
+            setBackgroundColor(getColor(R.color.pickmix_bg))
             addView(web)
             addView(status)
         }
@@ -62,6 +65,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+        paintBars(isNight())
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -132,6 +136,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isNight() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** Colours the strips behind the status bar and the gesture bar like the page, with icons that show up on it. */
+    @Suppress("DEPRECATION")
+    private fun paintBars(dark: Boolean) {
+        val bg = Color.parseColor(if (dark) "#1b1322" else "#ffc2d6")
+        root.setBackgroundColor(bg)
+        window.statusBarColor = bg  // only used before Android 15; from 15 the bars are see-through onto root
+        window.navigationBarColor = bg
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    // The phone switched between light and dark while Pickmix was open (uiMode is in configChanges, so the activity
+    // stays put): tell the page, which follows the phone unless Settings › Appearance says otherwise.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        web.evaluateJavascript("window.pickmixDeviceTheme && window.pickmixDeviceTheme()", null)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val path = intent.getStringExtra(EXTRA_PATH) ?: return
@@ -141,6 +168,17 @@ class MainActivity : ComponentActivity() {
     /** Lets a post's Share menu copy its link and open Android's share sheet, which a WebView can't do on its own.
      *  Only answers Pickmix's own pages, never a sign-in page that happens to be open in the WebView. */
     inner class LinkBridge {
+        /** Whether the phone is in dark mode. A WebView doesn't always pass that on to the page. */
+        @JavascriptInterface
+        fun night(): Boolean = isNight()
+
+        /** The colours the page settled on, for the status bar and gesture bar around it. */
+        @JavascriptInterface
+        fun bars(dark: Boolean) = runOnUiThread {
+            if (web.url?.startsWith(base) != true) return@runOnUiThread
+            paintBars(dark)
+        }
+
         @JavascriptInterface
         fun copy(text: String) = runOnUiThread {
             if (web.url?.startsWith(base) != true) return@runOnUiThread

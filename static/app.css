@@ -21,8 +21,8 @@
   --radius: 14px; --card: 26px;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Dark follows the device unless Settings › Appearance picks one; the script in the page head sets data-theme. */
+:root[data-theme=dark] {
     --bg: #1b1322; --panel: #2b2036; --soft: #3d2f4b; --softer: #34283f; --text: #fbeef4; --muted: #bcaac6; --on-bg: #cbb9d3;
     --line: #443551; --edge: #8d7a9b;
     --accent: #aab4ff; --accent-soft: #343463; --bold: #4c5cf5; --on-bold: #ffffff; --bold-over: #5d6cff;
@@ -30,13 +30,12 @@
     --like: #ff8fae; --repost: #7fe0b4; --danger: #ff9a92; --ok: #7fe0b4; --warn: #ffc86b;
     --bsky-bg: #1d3a5f; --bsky: #cfe6ff; --masto-bg: #40327a; --masto: #e3dcff; --x-bg: #0d0a16; --x: #ffffff;
     --liquorice: #6d5590; --wrapper: #6b7bff; color-scheme: dark;
-  }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15.5px/1.5 var(--sans); min-height: 100vh; }
 /* The page you write on is the yellow of the button that opened it. */
-@media (prefers-color-scheme: light) { body:has(.compose) { --bg: #ffd02b; --on-bg: #4a3c10; } }
+:root:not([data-theme=dark]) body:has(.compose) { --bg: #ffd02b; --on-bg: #4a3c10; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -150,10 +149,8 @@ label > input, label > textarea { margin-top: 4px; font-weight: 400; }
 .page-title { margin: 12px 0 8px; font-size: 2.5rem; }
 .error, .result.warn { background: #ffe1de; color: #7c1512; border-radius: var(--radius); padding: 12px 16px; margin: 10px 0; }
 .result.ok { background: #d5f5e6; color: #0b4a30; border-radius: var(--radius); padding: 12px 16px; margin: 10px 0; }
-@media (prefers-color-scheme: dark) {
-  .error, .result.warn { background: #522024; color: #ffd0cc; }
-  .result.ok { background: #1c4435; color: #c4f2dc; }
-}
+[data-theme=dark] .error, [data-theme=dark] .result.warn { background: #522024; color: #ffd0cc; }
+[data-theme=dark] .result.ok { background: #1c4435; color: #c4f2dc; }
 .result ul { margin: 6px 0 0; padding-left: 18px; }
 .result a:not(.button), .error a:not(.button) { color: inherit; text-decoration: underline; }
 .error-inline { color: var(--danger); padding: 0 12px; }
@@ -635,3 +632,34 @@ label.check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: va
 .poll-link:hover { text-decoration: underline; }
 .poll .error-inline { padding: 0; }
 .poll-mini { color: var(--muted); font-size: .85rem; margin-top: 6px; }
+
+/* Settings › Appearance: three big choices, the picked one filled in */
+.theme-picks { display: flex; gap: 10px; flex-wrap: wrap; border: 0; padding: 0; margin: 12px 0 0; }
+.theme-pick { flex: 1 1 140px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 10px 12px;
+  border: 2px solid var(--line); border-radius: 20px; font-weight: 650; text-align: center; cursor: pointer; }
+.theme-pick:hover { border-color: var(--edge); }
+.theme-pick:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.theme-pick:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.theme-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.theme-swatch { width: 64px; height: 44px; border-radius: 12px; border: 2px solid var(--edge); overflow: hidden; display: flex; }
+.theme-swatch > span { flex: 1; }
+.theme-swatch .sw-light { background: #ffc2d6; box-shadow: inset 0 -14px 0 #ffffff; }
+.theme-swatch .sw-dark { background: #1b1322; box-shadow: inset 0 -14px 0 #2b2036; }
+.js .autosave .autosave-button { display: none; }
+
+@media (max-width: 760px) {
+  /* Account rows: who it is on one line, then the network and its button underneath, lined up with the name */
+  .acct-row { gap: 8px 10px; }
+  .acct-row > .chip:has(> .avatar) { flex: 1 1 100%; min-width: 0; }
+  .acct-row > .chip > span:last-child { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+  .acct-row > .chip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .acct-row > .chip:has(> .avatar) ~ .badge { margin-left: 56px; }
+  /* Small tab rows (Yours / Community, All / Replies) fit a phone without scrolling */
+  .tabs:not(.shelf) { gap: 6px; }
+  .tabs:not(.shelf) .tab { min-height: 42px; padding: 0 14px; border-radius: 15px; font-size: .92rem; }
+  /* Linking someone's other account: pick the network, then the handle box gets the room */
+  .link-form > select { flex: 1 1 100%; }
+  .link-form > .grow { flex: 1 1 0; min-width: 0; }
+  .theme-pick { flex-basis: 90px; padding: 12px 6px 10px; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
