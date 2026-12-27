@@ -684,4 +684,16 @@
       })) init(document);
     }).observe(document.body, { childList: true, subtree: true });
   }
+
+  // Settings that save the moment you pick one (Appearance); their Save button is only for pages without scripts.
+  document.addEventListener("change", function (e) {
+    var form = e.target.closest && e.target.closest("form.autosave");
+    if (!form) return;
+    if (e.target.name === "theme") {  // show the new colours straight away, before the page reloads
+      var pick = e.target.value, root = document.documentElement;
+      root.setAttribute("data-pref", pick);
+      if (window.pickmixDeviceTheme) window.pickmixDeviceTheme();
+    }
+    form.requestSubmit ? form.requestSubmit() : form.submit();
+  });
 })();

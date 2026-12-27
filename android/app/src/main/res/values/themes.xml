@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A light theme by day and a dark one at night (values-night), so the WebView tells pages which one the phone uses
+         and the screen behind the app matches before the first page arrives. -->
+    <style name="Pickmix" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pickmix_bg</item>
+    </style>
+</resources>

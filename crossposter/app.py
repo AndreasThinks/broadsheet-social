@@ -72,6 +72,19 @@ def auth_check(req, session):
     return RedirectResponse("/login", status_code=303)
 
 
+def appearance() -> str:
+    pref = db.get("appearance", "device")
+    return pref if pref in dict(THEMES) else "device"
+
+
+def theme_attrs(req):
+    """Hands the Appearance setting to the page; the head script turns it into colours."""
+    pref = appearance()
+    req.htmlkw["data-pref"] = pref
+    if pref != "device":
+        req.htmlkw["data-theme"] = pref
+
+
 def _asset_version() -> str:
     """A short hash of the stylesheet and script, so an update never shows a stale cached copy."""
     h = hashlib.sha256()
@@ -85,10 +98,44 @@ def _asset_version() -> str:
 
 ASSET_V = _asset_version()
 
+THEMES = (("device", "Match this device"), ("light", "Light"), ("dark", "Dark"))
+THEME_COLOURS = {"light": "#ffc2d6", "dark": "#1b1322"}
+
+# Runs before the stylesheet so a page never flashes the wrong colours. Settings › Appearance arrives as data-pref on
+# <html>; "device" follows the phone or computer (on Android the app answers, because its WebView may not say), and
+# keeps following it if it changes while Pickmix is open.
+THEME_SCRIPT = """(function () {
+  var d = document.documentElement;
+  function pref() { return d.getAttribute("data-pref") || "device"; }
+  var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  var droid = window.PickmixAndroid;
+  d.classList.add("js");
+  function device() {
+    try { if (droid && droid.night) return droid.night() ? "dark" : "light"; } catch (e) {}
+    return mq && mq.matches ? "dark" : "light";
+  }
+  function apply() {
+    var theme = pref() === "device" ? device() : pref(), colour = theme === "dark" ? "#1b1322" : "#ffc2d6";
+    var docs = [document];
+    try { if (window.parent !== window && parent.document) docs.push(parent.document); } catch (e) {}  // browser version's frame
+    docs.forEach(function (doc) {
+      doc.documentElement.setAttribute("data-theme", theme);
+      var metas = doc.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < metas.length; i++) { metas[i].setAttribute("content", colour); metas[i].removeAttribute("media"); }
+    });
+    try { if (droid && droid.bars) droid.bars(theme === "dark"); } catch (e) {}
+  }
+  apply();
+  try { localStorage.setItem("pickmix-theme", pref()); } catch (e) {}
+  if (mq && mq.addEventListener) mq.addEventListener("change", function () { if (pref() === "device") apply(); });
+  window.pickmixDeviceTheme = apply;
+})();"""
+
 hdrs = (
     Meta(name="theme-color", content="#ffc2d6", media="(prefers-color-scheme: light)"),
     Meta(name="theme-color", content="#1b1322", media="(prefers-color-scheme: dark)"),
     Meta(name="color-scheme", content="light dark"),
+    Script(THEME_SCRIPT),
     Meta(name="apple-mobile-web-app-capable", content="yes"),
     Meta(name="mobile-web-app-capable", content="yes"),
     Meta(name="apple-mobile-web-app-status-bar-style", content="default"),
@@ -103,8 +150,10 @@ hdrs = (
 app, rt = fast_app(
     pico=False, hdrs=hdrs, secret_key=app_secret(), lifespan=lifespan, title="Pickmix",
     sess_https_only=settings.base_url.startswith("https://"), session_cookie="crossposter",
-    before=Beforeware(auth_check, skip=[r"/login", r"/login/desktop", r"/static/.*", r"/oauth/bluesky/.*", r"/sw\.js",
-                                         r"/manifest\.webmanifest", r"/favicon\.ico", r"/healthz"]),
+    before=[Beforeware(auth_check, skip=[r"/login", r"/login/desktop", r"/static/.*", r"/oauth/bluesky/.*", r"/sw\.js",
+                                          r"/manifest\.webmanifest", r"/favicon\.ico", r"/healthz"]),
+            Beforeware(theme_attrs, skip=[r"/static/.*", r"/sw\.js", r"/manifest\.webmanifest", r"/favicon\.ico",
+                                          r"/healthz", r"/oauth/bluesky/.*"])],
 )
 # fast_app adds a catch-all that serves files from the working directory; it would shadow
 # /sw.js and the Bluesky OAuth JSON documents, so drop it and serve /static explicitly below.
@@ -1607,6 +1656,7 @@ async def get(error: str = "", ok: str = ""):
                            cls="muted"),
                          x_direct,
                          cls="panel"),
+                 _appearance_settings(),
                  Section(H3("Notifications on this device"), notify_intro,
                          Div(*notify_buttons, Span(id="push-status", cls="muted"), cls="row"),
                          Form(Div(*kind_boxes, cls="checks"), Button("Save", cls="small"), method="post",
@@ -1629,6 +1679,28 @@ async def get(error: str = "", ok: str = ""):
                  _browser_settings() if settings.browser else None,
                  Form(Button("Sign out", cls="small"), method="post", action="/logout") if settings.app_password else None,
                  active="/settings")
+
+
+def _appearance_settings():
+    pref = appearance()
+    swatch = {"device": (Span(cls="sw-light"), Span(cls="sw-dark")), "light": (Span(cls="sw-light"),),
+              "dark": (Span(cls="sw-dark"),)}
+    picks = [Label(Input(type="radio", name="theme", value=v, checked=v == pref), Span(*swatch[v], cls="theme-swatch"),
+                   label, cls="theme-pick") for v, label in THEMES]
+    return Section(H3("Appearance", id="appearance"),
+                   P("Pickmix goes dark when your phone or computer does. Pick Light or Dark to keep it one way.",
+                     cls="muted"),
+                   Form(Fieldset(Legend("Colours", cls="sr-only"), *picks, cls="theme-picks"),
+                        Button("Save", cls="small autosave-button"), method="post", action="/settings/appearance",
+                        cls="stack autosave"),
+                   cls="panel")
+
+
+@rt("/settings/appearance")
+async def post(theme: str = ""):
+    if theme in dict(THEMES):
+        db.set("appearance", theme)
+    return RedirectResponse("/settings#appearance", status_code=303)
 
 
 def _language_settings():
